@@ -54,7 +54,7 @@ namespace Shooter.EditorTools
                     scenes = new[] { ShooterSceneBuilder.ScenePath },
                     locationPathName = Path.Combine(buildDirectory, executableName),
                     target = target,
-                    options = BuildOptions.None,
+                    options = BuildOptions.CleanBuildCache,
                 };
 
                 BuildReport report = BuildPipeline.BuildPlayer(options);
