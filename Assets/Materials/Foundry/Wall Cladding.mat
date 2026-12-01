@@ -28,7 +28,7 @@ Material:
     m_Floats:
     - _UseGrainMap: 1
     - _Metallic: 0.2
-    - _Smoothness: 0.41
+    - _Smoothness: 0.49
     - _TreadStrength: 0
     - _WearStrength: 0.21
     - _Patina: 0.14

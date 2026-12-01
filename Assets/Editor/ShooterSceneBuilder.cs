@@ -303,18 +303,18 @@ namespace Shooter.EditorTools
             var lightObject = new GameObject("Sun");
             Light sun = lightObject.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.96f, 0.88f);
-            sun.intensity = 1.5f;
+            sun.color = new Color(1f, 0.91f, 0.77f);
+            sun.intensity = 1.6f;
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 0.85f;
-            lightObject.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            lightObject.transform.rotation = Quaternion.Euler(42f, -42f, 0f);
 
             RenderSettings.sun = sun;
             RenderSettings.skybox = materials.Skybox;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.42f, 0.48f, 0.6f);
-            RenderSettings.ambientEquatorColor = new Color(0.24f, 0.26f, 0.3f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.08f, 0.1f);
+            RenderSettings.ambientSkyColor = new Color(0.36f, 0.45f, 0.57f);
+            RenderSettings.ambientEquatorColor = new Color(0.20f, 0.25f, 0.32f);
+            RenderSettings.ambientGroundColor = new Color(0.08f, 0.085f, 0.10f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.12f, 0.14f, 0.18f);
@@ -368,6 +368,7 @@ namespace Shooter.EditorTools
             ApplyArenaModels(arena.transform);
             BuildTransferBridge(arena.transform);
             FoundryYard.Dress(arena.transform);
+            FoundryLighting.Apply(arena.transform);
 
             ground.isStatic = true;
         }
