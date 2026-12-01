@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 namespace Shooter.Managers
@@ -68,6 +69,7 @@ namespace Shooter.Managers
         private const string KeyFullscreen = "Shooter.Fullscreen";
         private const string KeyVSync = "Shooter.VSync";
         private const string KeyFrameRateLimit = "Shooter.FrameRateLimit";
+        private const string KeyAntiAliasing = "Shooter.AntiAliasingSamples";
         private const string KeyPostProcessing = "Shooter.PostProcessing";
         private const string KeyResolutionWidth = "Shooter.ResWidth";
         private const string KeyResolutionHeight = "Shooter.ResHeight";
@@ -75,6 +77,7 @@ namespace Shooter.Managers
         private const string KeyBestWave = "Shooter.BestWave";
 
         private static readonly string[] QualityNames = { "Low", "Medium", "High", "Ultra" };
+        private static readonly int[] AntiAliasingOptions = { 0, 1, 2, 4, 8 };
         private static readonly int[] FrameRateLimits = { 0, 30, 60, 90, 120, 144, 165, 240, -1 };
 
         public const int DefaultQualityIndex = 2;
@@ -92,6 +95,13 @@ namespace Shooter.Managers
         public bool ShowFps { get; private set; }
         public int QualityIndex { get; private set; } = DefaultQualityIndex;
         public int FrameRateLimit { get; private set; }
+        public int AntiAliasingSamples { get; private set; }
+        public string AntiAliasingLabel => AntiAliasingSamples switch
+        {
+            0 => "Auto",
+            1 => "Off",
+            _ => $"{AntiAliasingSamples}x MSAA",
+        };
         public bool UsesAutomaticFrameRate => FrameRateLimit == 0;
         public bool PostProcessingEnabled => postProcessingOverride ?? QualityIndex != 0;
         public bool Fullscreen { get; private set; } = true;
@@ -105,6 +115,9 @@ namespace Shooter.Managers
         private readonly Dictionary<string, Key> boundKeys = new Dictionary<string, Key>();
         private bool? postProcessingOverride;
         private UniversalAdditionalCameraData cameraData;
+        // The pipeline asset survives scene reloads along with its temporary override.
+        private static UniversalRenderPipelineAsset overriddenPipeline;
+        private static int presetSamples;
 
         private void Awake()
         {
@@ -129,6 +142,7 @@ namespace Shooter.Managers
         {
             if (Instance == this)
             {
+                RestorePresetSamples();
                 Instance = null;
             }
         }
@@ -304,6 +318,16 @@ namespace Shooter.Managers
             SettingsChanged?.Invoke();
         }
 
+        public void CycleAntiAliasing()
+        {
+            int index = Array.IndexOf(AntiAliasingOptions, AntiAliasingSamples);
+            AntiAliasingSamples = AntiAliasingOptions[(index + 1) % AntiAliasingOptions.Length];
+            PlayerPrefs.SetInt(KeyAntiAliasing, AntiAliasingSamples);
+            PlayerPrefs.Save();
+            ApplyAntiAliasing();
+            SettingsChanged?.Invoke();
+        }
+
         public void CycleFrameRateLimit()
         {
             int index = Array.IndexOf(FrameRateLimits, FrameRateLimit);
@@ -388,6 +412,7 @@ namespace Shooter.Managers
             ShowFps = false;
             QualityIndex = DefaultQualityIndex;
             FrameRateLimit = 0;
+            AntiAliasingSamples = 0;
             postProcessingOverride = null;
             Fullscreen = true;
             VSyncEnabled = true;
@@ -406,6 +431,7 @@ namespace Shooter.Managers
             PlayerPrefs.SetInt(KeyFullscreen, 1);
             PlayerPrefs.SetInt(KeyVSync, 1);
             PlayerPrefs.DeleteKey(KeyFrameRateLimit);
+            PlayerPrefs.DeleteKey(KeyAntiAliasing);
             PlayerPrefs.DeleteKey(KeyPostProcessing);
             PlayerPrefs.SetInt(KeyResolutionWidth, ResWidth);
             PlayerPrefs.SetInt(KeyResolutionHeight, ResHeight);
@@ -450,8 +476,35 @@ namespace Shooter.Managers
                 QualitySettings.SetQualityLevel(target, true);
             }
 
+            ApplyAntiAliasing();
             ApplyPostProcessing();
             ApplyFramePacing();
+        }
+
+        private void ApplyAntiAliasing()
+        {
+            var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (pipeline != overriddenPipeline || AntiAliasingSamples == 0)
+                RestorePresetSamples();
+
+            if (pipeline == null || AntiAliasingSamples == 0)
+                return;
+
+            if (overriddenPipeline == null)
+            {
+                overriddenPipeline = pipeline;
+                presetSamples = pipeline.msaaSampleCount;
+            }
+            pipeline.msaaSampleCount = AntiAliasingSamples;
+        }
+
+        private static void RestorePresetSamples()
+        {
+            if (overriddenPipeline != null)
+            {
+                overriddenPipeline.msaaSampleCount = presetSamples;
+                overriddenPipeline = null;
+            }
         }
 
         private void ApplyPostProcessing()
@@ -507,6 +560,8 @@ namespace Shooter.Managers
             ShowDamageNumbers = PlayerPrefs.GetInt(KeyDamageNumbers, 1) == 1;
             ShowFps = PlayerPrefs.GetInt(KeyShowFps, 0) == 1;
             QualityIndex = Mathf.Clamp(PlayerPrefs.GetInt(KeyQuality, DefaultQualityIndex), 0, QualityPresetCount - 1);
+            int savedSamples = PlayerPrefs.GetInt(KeyAntiAliasing, 0);
+            AntiAliasingSamples = Array.IndexOf(AntiAliasingOptions, savedSamples) >= 0 ? savedSamples : 0;
             int savedLimit = PlayerPrefs.GetInt(KeyFrameRateLimit, 0);
             FrameRateLimit = Array.IndexOf(FrameRateLimits, savedLimit) >= 0 ? savedLimit : 0;
             int savedPostProcessing = PlayerPrefs.GetInt(KeyPostProcessing, -1);

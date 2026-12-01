@@ -130,10 +130,24 @@ float PanelSeam(float3 positionWS, half3 normalWS, out float seamHighlight)
 SurfaceData FoundrySurface(float3 positionWS, half3 normalWS, out half3 perturbedNormalWS)
 {
     perturbedNormalWS = normalWS;
-    float broadWear = SampleWear(positionWS);
-    float grainPhase = dot(positionWS, float3(27.0, 108.0, 43.0)) + broadWear * 4.0;
-    float detailFade = 1.0 - smoothstep(0.45, 2.6, fwidth(grainPhase));
-    float grain = sin(grainPhase) * detailFade;
+    float broadWear;
+    float grain;
+
+    if (_UseGrainMap > 0.5h)
+    {
+        // Sample in metres so long wall panels and scaled props retain the same grain size.
+        float3 axis = abs(normalWS);
+        float2 plane = axis.y >= max(axis.x, axis.z) ? positionWS.xz
+            : axis.x > axis.z ? positionWS.zy : positionWS.xy;
+        grain = SAMPLE_TEXTURE2D(_GrainMap, sampler_GrainMap, plane * 0.8).r * 2.0 - 1.0;
+        broadWear = SampleWear(positionWS * 0.12) * 0.5 + grain * 2.0;
+    }
+    else
+    {
+        broadWear = SampleWear(positionWS);
+        float phase = dot(positionWS, float3(27.0, 108.0, 43.0)) + broadWear * 4.0;
+        grain = sin(phase) * (1.0 - smoothstep(0.45, 2.6, fwidth(phase)));
+    }
 
     half treadRelief = 0.0h;
     half treadMask = 0.0h;
@@ -175,6 +189,27 @@ SurfaceData FoundrySurface(float3 positionWS, half3 normalWS, out half3 perturbe
     surface.metallic = _Metallic;
     surface.smoothness = saturate(_Smoothness + (broadWear * 0.18h + grain * 0.08h) * _WearStrength
         + treadMask * 0.2h);
+    if (_Patina > 0.0h)
+    {
+        // Broad deposits cross panel boundaries. Fine pitting breaks up highlights up close.
+        float stain = SampleWear(positionWS * 0.086);
+        float pits = smoothstep(0.30, 0.78, broadWear + stain * 0.45);
+        half deposits = saturate(0.23h + stain * 0.44h + pits * 0.40h) * _Patina;
+        surface.albedo *= lerp(half3(1, 1, 1), half3(0.66, 0.51, 0.37), deposits);
+        surface.smoothness *= 1.0h - deposits * 0.72h;
+        surface.metallic *= 1.0h - deposits;
+    }
+    if (_LanePaint > 0.0h)
+    {
+        // Two worn forklift lane edges and a transverse stop bar at the crossing.
+        float2 p = positionWS.xz;
+        float laneEdge = abs(abs(p.x) - 2.75) - 0.065;
+        float stopBar = max(abs(p.y + 3.35) - 0.12, abs(p.x) - 2.75);
+        float stripe = min(max(laneEdge, max(-19.5 - p.y, p.y + 3.35)), stopBar);
+        float aa = max(0.003, length(fwidth(p)) * 0.55);
+        half coverage = (1.0 - smoothstep(-aa, aa, stripe)) * saturate(0.85 - broadWear * 0.9);
+        surface.albedo = lerp(surface.albedo, half3(0.54, 0.32, 0.075), coverage * _LanePaint);
+    }
     surface.normalTS = half3(0, 0, 1);
     surface.occlusion = 1.0h;
     surface.alpha = 1.0h;

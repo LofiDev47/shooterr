@@ -73,6 +73,7 @@ namespace Shooter.UI
         private Toggle postProcessingToggle;
         private Text frameRateValue;
         private Text resolutionValue;
+        private Text antiAliasingValue;
         private readonly Dictionary<string, Button> keybindButtons = new Dictionary<string, Button>();
 
         private string listeningActionId;
@@ -495,6 +496,9 @@ namespace Shooter.UI
                 };
             }
 
+            if (antiAliasingValue != null)
+                antiAliasingValue.text = settings.AntiAliasingLabel;
+
             if (resolutionValue != null)
             {
                 resolutionValue.text = $"{settings.ResWidth}x{settings.ResHeight}";
@@ -852,6 +856,12 @@ namespace Shooter.UI
             Button resolutionButton = CreateButton(graphics, "ResolutionButton", "1920x1080", center,
                 new Vector2(200f, -20f), new Vector2(230f, 44f), CycleResolution, 18);
             resolutionValue = resolutionButton.GetComponentInChildren<Text>();
+
+            CreateText(graphics, "AntiAliasingLabel", "ANTI-ALIASING", 18, Color.white, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-80f, -76f), new Vector2(240f, 30f), font);
+            Button aaButton = CreateButton(graphics, "AntiAliasingButton", "Auto", center,
+                new Vector2(200f, -76f), new Vector2(230f, 44f), () => settings?.CycleAntiAliasing(), 18);
+            antiAliasingValue = aaButton.GetComponentInChildren<Text>();
 
             CreateText(column, "KeybindTitle", "KEYBINDS — click a key, then press a new key (Esc cancels)", 18,
                 new Color(0.45f, 0.85f, 1f), TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),

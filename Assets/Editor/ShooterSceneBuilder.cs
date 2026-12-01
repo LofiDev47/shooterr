@@ -367,6 +367,7 @@ namespace Shooter.EditorTools
             BuildArenaDetails(materials, arena.transform);
             ApplyArenaModels(arena.transform);
             BuildTransferBridge(arena.transform);
+            FoundryYard.Dress(arena.transform);
 
             ground.isStatic = true;
         }

@@ -6,6 +6,10 @@ Shader "Shooter/Foundry Surface"
         _Metallic("Metallic", Range(0, 1)) = 0.2
         _Smoothness("Smoothness", Range(0, 1)) = 0.4
         _WearStrength("Wear Strength", Range(0, 1)) = 0.35
+        [NoScaleOffset] _GrainMap("Surface grain", 2D) = "gray" {}
+        [ToggleUI] _UseGrainMap("Use mineral grain", Float) = 0
+        _LanePaint("Receiving yard lane paint", Range(0, 1)) = 0
+        _Patina("Oxidation and dust", Range(0, 1)) = 0
         _TreadStrength("Tread Strength", Range(0, 1)) = 0
     }
 
@@ -22,6 +26,9 @@ Shader "Shooter/Foundry Surface"
             half _Smoothness;
             half _WearStrength;
             half _TreadStrength;
+            half _Patina;
+            half _LanePaint;
+            half _UseGrainMap;
         CBUFFER_END
         ENDHLSL
 
@@ -49,6 +56,8 @@ Shader "Shooter/Foundry Surface"
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
+            TEXTURE2D(_GrainMap);
+            SAMPLER(sampler_GrainMap);
             #include "FoundrySurfaceForward.hlsl"
             ENDHLSL
         }

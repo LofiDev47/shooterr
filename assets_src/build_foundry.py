@@ -64,14 +64,15 @@ def mesh(name, vertices, faces, location, mat, parent, bevel):
     return obj
 
 
-def loft(name, location, profiles, mat, parent, bevel=0.012):
+def loft(name, location, profiles, mat, parent, bevel=0.012, corner=(0.68, 0.58)):
     """Build an octagonal section with independently tapered ends."""
     vertices = []
     for z, width, depth, offset in profiles:
         x, y = width / 2, depth / 2
+        cx, cy = corner
         vertices.extend((a, b + offset, z) for a, b in (
-            (-0.68*x, -y), (0.68*x, -y), (x, -0.58*y), (x, 0.58*y),
-            (0.68*x, y), (-0.68*x, y), (-x, 0.58*y), (-x, -0.58*y)))
+            (-cx*x, -y), (cx*x, -y), (x, -cy*y), (x, cy*y),
+            (cx*x, y), (-cx*x, y), (-x, cy*y), (-x, -cy*y)))
     faces = [tuple(reversed(range(8)))]
     for lower in range(0, len(vertices) - 8, 8):
         for side in range(8):
@@ -451,8 +452,12 @@ def build_arena_kit():
                 for y in range(tile_count):
                     mat = floor_alt if (x + 2*y) % 5 == 0 else floor
                     center = ((x+0.5)*tile_span - 0.5, (y+0.5)*tile_span - 0.5, 0.467)
-                    size = (tile_span - 0.0014, tile_span - 0.0014, 0.066)
-                    groups[mat].append(panel("Tile", center, size, mat, obj, bevel=0))
+                    size = (tile_span - 0.00045, tile_span - 0.00045, 0.066)
+                    # Narrow expansion joints, with a small chamfer on the slab corners.
+                    w, d, h = size
+                    groups[mat].append(loft("Tile", center,
+                        [(-h/2, w, d, 0), (h/2, w, d, 0)], mat, obj,
+                        bevel=0, corner=(0.992, 0.992)))
             for mat, parts in groups.items():
                 combine_panels(parts, mat.name + "Panels", mat, obj)
         elif deck:
