@@ -41,11 +41,22 @@ namespace Shooter.UI
         /// </summary>
         public bool IsModalOpen => settingsOpen || Time.frameCount <= inputBlockedUntilFrame;
 
+        public bool CanQuickStart => EventSystem.current == null ||
+            EventSystem.current.currentSelectedGameObject == null ||
+            (playButton != null && EventSystem.current.currentSelectedGameObject == playButton.gameObject);
+
         private Font font;
 
         private Button playButton;
         private Button resumeButton;
-        private Button settingsBackButton;
+        private readonly Button[] sectionButtons = new Button[3];
+        private readonly GameObject[] sectionPages = new GameObject[3];
+        private int currentSection;
+        private Button mainSettingsButton;
+        private Button pauseSettingsButton;
+        private bool returningFromSettings;
+        private Text syncHint;
+        private int captureStartedFrame;
         private Button gameOverRestartButton;
         private Text menuHint;
 
@@ -117,10 +128,7 @@ namespace Shooter.UI
 
         private void OnEnable()
         {
-            if (settings != null)
-            {
-                settings.SettingsChanged += HandleSettingsChanged;
-            }
+            ResolveReferences();
         }
 
         private void OnDisable()
@@ -247,6 +255,7 @@ namespace Shooter.UI
         public void CloseSettings()
         {
             bool wasOpen = settingsOpen || !string.IsNullOrEmpty(listeningActionId);
+            returningFromSettings = settingsOpen;
             settingsOpen = false;
             listeningActionId = null;
 
@@ -365,13 +374,13 @@ namespace Shooter.UI
             switch (screen)
             {
                 case MenuScreen.Main:
-                    QueueSelection(playButton);
+                    QueueSelection(returningFromSettings && settingsReturnTo == GameState.Menu ? mainSettingsButton : playButton);
                     break;
                 case MenuScreen.Paused:
-                    QueueSelection(resumeButton);
+                    QueueSelection(returningFromSettings && settingsReturnTo == GameState.Paused ? pauseSettingsButton : resumeButton);
                     break;
                 case MenuScreen.Settings:
-                    QueueSelection(settingsBackButton);
+                    QueueSelection(sectionButtons[currentSection]);
                     break;
                 case MenuScreen.GameOver:
                     QueueSelection(gameOverRestartButton);
@@ -380,6 +389,7 @@ namespace Shooter.UI
                     pendingSelection = null;
                     break;
             }
+            returningFromSettings = false;
         }
 
         private void QueueSelection(Button button)
@@ -439,7 +449,7 @@ namespace Shooter.UI
                 fovSlider.SetValueWithoutNotify(settings.FieldOfView);
                 if (fovValue != null)
                 {
-                    fovValue.text = Mathf.RoundToInt(settings.FieldOfView).ToString();
+                    fovValue.text = Mathf.RoundToInt(settings.FieldOfView).ToString() + "\u00B0";
                 }
             }
 
@@ -448,7 +458,7 @@ namespace Shooter.UI
                 qualitySlider.SetValueWithoutNotify(settings.QualityIndex);
                 if (qualityValue != null)
                 {
-                    qualityValue.text = SettingsManager.QualityName(settings.QualityIndex).ToUpperInvariant();
+                    qualityValue.text = SettingsManager.QualityName(settings.QualityIndex);
                 }
             }
 
@@ -478,6 +488,7 @@ namespace Shooter.UI
             if (vsyncToggle != null)
             {
                 vsyncToggle.interactable = settings.UsesAutomaticFrameRate;
+                syncHint.text = settings.UsesAutomaticFrameRate ? "" : "Requires Auto frame rate";
                 vsyncToggle.SetIsOnWithoutNotify(settings.UsesAutomaticFrameRate && settings.VSyncEnabled);
             }
 
@@ -526,7 +537,7 @@ namespace Shooter.UI
 
             if (settings == null)
             {
-                menuHint.text = "WASD move · double-tap W sprint · SPACE jump · LMB fire · RMB aim · F melee · C slide · R recharge · G shotgun · ESC pause" +
+                menuHint.text = "WASD sprint · SPACE jump · LMB fire · RMB aim · F melee · C slide · R recharge · G shotgun · ESC pause" +
                     "\nWhile airborne, press SHIFT to dash or SPACE near a wall to wall jump.";
                 return;
             }
@@ -538,8 +549,7 @@ namespace Shooter.UI
 
             menuHint.text =
                 $"{K(SettingsManager.ActionForward)}{K(SettingsManager.ActionStrafeLeft)}" +
-                $"{K(SettingsManager.ActionBackward)}{K(SettingsManager.ActionStrafeRight)} move" +
-                $" · double-tap {K(SettingsManager.ActionForward)} sprint" +
+                $"{K(SettingsManager.ActionBackward)}{K(SettingsManager.ActionStrafeRight)} sprint" +
                 $" · {K(SettingsManager.ActionJump)} jump" +
                 " · LMB fire · RMB aim" +
                 $" · {K(SettingsManager.ActionMelee)} melee" +
@@ -563,7 +573,7 @@ namespace Shooter.UI
                         label.text = settings != null ? SettingsManager.PrettyKey(settings.GetKey(pair.Key)) : "—";
                         if (listeningActionId == pair.Key)
                         {
-                            label.text = "...";
+                            label.text = "Press a key";
                         }
                     }
                 }
@@ -578,6 +588,8 @@ namespace Shooter.UI
             {
                 return;
             }
+
+            if (Time.frameCount == captureStartedFrame) return;
 
             foreach (Key key in System.Enum.GetValues(typeof(Key)))
             {
@@ -612,6 +624,7 @@ namespace Shooter.UI
 
         private void BeginRebind(string actionId)
         {
+            captureStartedFrame = Time.frameCount;
             listeningActionId = actionId;
             RefreshKeybindLabels();
         }
@@ -689,7 +702,7 @@ namespace Shooter.UI
             CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
             canvasObject.AddComponent<CanvasGroup>();
 
@@ -742,36 +755,36 @@ namespace Shooter.UI
             mainMenuPanel = bg.gameObject;
 
             Vector2 center = new Vector2(0.5f, 0.5f);
-            const float consoleX = -350f;
-            RectTransform stage = CreateRect("EmblemStage", bg.transform, center, center, center,
-                new Vector2(356f, 26f), new Vector2(620f, 650f));
-            Image stageImage = AddImage(stage, new Color(0.045f, 0.085f, 0.10f));
-            stageImage.sprite = foundryPlate;
-            stageImage.raycastTarget = false;
-            Image mark = AddImage(CreateRect("FoundryEmblem", stage, center, center, center,
-                Vector2.zero, new Vector2(478f, 478f)), SignalAccent);
-            mark.sprite = foundryEmblem;
-            mark.raycastTarget = false;
-            mark.enabled = foundryEmblem != null;
+            RectTransform poster = CreateRect("FoundryPoster", bg.transform, center, new Vector2(348f, 0f), new Vector2(656f, 712f));
+            AddImage(poster, new Color(0.065f, 0.16f, 0.18f));
+            for (int i = 0; i < 10; i++)
+            {
+                RectTransform rule = CreateRect("GridLine", poster, center, new Vector2(0f, -288f + i * 64f), new Vector2(656f, 1f));
+                AddImage(rule, new Color(0.18f, 0.32f, 0.33f));
+            }
+            Image emblem = AddImage(CreateRect("FoundryEmblem", poster, center, Vector2.zero, new Vector2(520f, 520f)), SignalAccent);
+            emblem.sprite = foundryEmblem;
+            emblem.enabled = foundryEmblem != null;
+            emblem.preserveAspect = true;
+            AddImage(CreateRect("Accent", poster, center, new Vector2(-325f, 0f), new Vector2(6f, 712f)), SignalAccent);
 
-            CreateText(bg.transform, "MenuTitle", "SIGNAL\nFOUNDRY", 88, Color.white,
-                TextAnchor.MiddleLeft, center, center, new Vector2(consoleX, 240f),
-                new Vector2(540f, 210f), font, FontStyle.Bold);
-            bestLabel = CreateText(bg.transform, "BestLabel", "BEST SCORE 0 · BEST WAVE 0", 20,
-                SignalAccent, TextAnchor.MiddleLeft, center, center,
-                new Vector2(consoleX, 104f), new Vector2(540f, 36f), font);
+            CreateText(bg.transform, "MenuTitle", "SIGNAL\nFOUNDRY", 104, Color.white, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-380f, 202f), new Vector2(588f, 242f), font, FontStyle.Bold);
+            bestLabel = CreateText(bg.transform, "BestLabel", "", 21, SignalAccent, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-380f, 38f), new Vector2(588f, 48f), font);
+            CreateText(bg.transform, "RunObjective", "Clear each wave to choose an upgrade.", 28, Color.white,
+                TextAnchor.MiddleLeft, center, center, new Vector2(-380f, -18f), new Vector2(588f, 54f), font);
 
-            playButton = CreateButton(bg.transform, "PlayButton", "ENTER ARENA",
-                center, new Vector2(consoleX - 60f, 24f), new Vector2(420f, 76f), Play);
-            CreateButton(bg.transform, "SettingsButton", "SETTINGS",
-                center, new Vector2(consoleX - 60f, -66f), new Vector2(420f, 64f), OpenSettingsFromMenu);
-            CreateButton(bg.transform, "QuitButton", "QUIT",
-                center, new Vector2(consoleX - 60f, -143f), new Vector2(420f, 64f), QuitGame);
-
-            menuHint = CreateText(bg.transform, "MenuHint", "",
-                16, new Color(1f, 1f, 1f, 0.55f), TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, -378f), new Vector2(1500f, 64f), font);
-            RefreshMenuHint();
+            playButton = CreateButton(bg.transform, "PlayButton", "Enter arena", center,
+                new Vector2(-404f, -94f), new Vector2(540f, 86f), Play, 34);
+            playButton.GetComponentInChildren<Text>().color = MenuBackdrop;
+            SetButtonPalette(playButton, SignalAccent, Color.white);
+            mainSettingsButton = CreateButton(bg.transform, "SettingsButton", "Settings", center,
+                new Vector2(-540f, -192f), new Vector2(268f, 66f), OpenSettingsFromMenu);
+            CreateButton(bg.transform, "QuitButton", "Quit", center,
+                new Vector2(-260f, -192f), new Vector2(252f, 66f), QuitGame);
+            CreateText(bg.transform, "MouseControls", "Mouse to look   ·   Left click to fire   ·   Right click to aim", 22,
+                Color.white, TextAnchor.MiddleLeft, center, center, new Vector2(-380f, -265f), new Vector2(588f, 62f), font);
         }
 
         private void BuildPauseMenu(Transform canvas)
@@ -785,7 +798,7 @@ namespace Shooter.UI
 
             resumeButton = CreateButton(bg.transform, "ResumeButton", "RESUME",
                 new Vector2(0.5f, 0.5f), new Vector2(0f, 120f), new Vector2(420f, 72f), Resume);
-            CreateButton(bg.transform, "PauseSettingsButton", "SETTINGS",
+            pauseSettingsButton = CreateButton(bg.transform, "PauseSettingsButton", "SETTINGS",
                 new Vector2(0.5f, 0.5f), new Vector2(0f, 28f), new Vector2(420f, 64f), OpenSettingsFromPause);
             CreateButton(bg.transform, "PauseRestartButton", "RESTART",
                 new Vector2(0.5f, 0.5f), new Vector2(0f, -64f), new Vector2(420f, 64f), Restart);
@@ -799,89 +812,107 @@ namespace Shooter.UI
             settingsPanel = bg.gameObject;
             settingsPanel.SetActive(false);
 
-            CreateText(bg.transform, "SettingsTitle", "SETTINGS", 64, new Color(0.45f, 0.85f, 1f),
-                TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 460f),
-                new Vector2(1200f, 80f), font, FontStyle.Bold);
-
-            settingsBackButton = CreateButton(bg.transform, "SettingsBack", "← BACK",
-                new Vector2(0f, 1f), new Vector2(150f, -60f), new Vector2(240f, 60f), CloseSettings);
-            CreateButton(bg.transform, "SettingsReset", "RESET TO DEFAULTS",
-                new Vector2(1f, 1f), new Vector2(-180f, -60f), new Vector2(300f, 60f), ResetSettings);
-
-            Transform column = bg.transform;
             Vector2 center = new Vector2(0.5f, 0.5f);
-            RectTransform gameplay = CreateRect("GameplaySettings", column, center, new Vector2(-340f, 0f), Vector2.zero);
-            RectTransform graphics = CreateRect("GraphicsSettings", column, center, new Vector2(300f, 0f), Vector2.zero);
+            CreateText(bg.transform, "SettingsTitle", "Settings", 70, Color.white, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-460f, 378f), new Vector2(540f, 96f), font, FontStyle.Bold);
+            AddImage(CreateRect("HeaderRule", bg.transform, center, new Vector2(0f, 308f), new Vector2(1460f, 2f)), SignalAccent);
 
-            CreateText(gameplay, "GameplayTitle", "GAMEPLAY", 24, SignalAccent, TextAnchor.MiddleLeft,
-                center, center, new Vector2(-80f, 382f), new Vector2(240f, 30f), font, FontStyle.Bold);
-            CreateText(graphics, "GraphicsTitle", "GRAPHICS", 24, SignalAccent, TextAnchor.MiddleLeft,
-                center, center, new Vector2(-80f, 382f), new Vector2(240f, 30f), font, FontStyle.Bold);
+            string[] sections = { "Gameplay & audio", "Display & graphics", "Key bindings" };
+            string[] hints = { "Adjust your view, sound and combat feedback.", "Select a value to cycle through the available options.", "Select a binding, then press the new key." };
+            for (int i = 0; i < sections.Length; i++)
+            {
+                int index = i;
+                sectionButtons[i] = CreateButton(bg.transform, "Section" + i, sections[i], center,
+                    new Vector2(-563f, 241f - i * 78f), new Vector2(334f, 64f), () => ShowSection(index), 25);
+                RectTransform page = CreateRect("Page" + i, bg.transform, center, new Vector2(190f, -22f), new Vector2(1080f, 620f));
+                AddImage(page, new Color(0.055f, 0.105f, 0.13f));
+                sectionPages[i] = page.gameObject;
+                CreateText(page, "Heading", sections[i], 40, Color.white, TextAnchor.MiddleLeft,
+                    center, center, new Vector2(0f, 246f), new Vector2(968f, 62f), font, FontStyle.Bold);
+                CreateText(page, "Help", hints[i], 21, SignalAccent, TextAnchor.MiddleLeft,
+                    center, center, new Vector2(0f, 190f), new Vector2(968f, 42f), font);
+            }
 
+            CreateButton(bg.transform, "SettingsBack", "Back", center, new Vector2(-625f, -402f), new Vector2(210f, 60f), CloseSettings);
+            CreateButton(bg.transform, "SettingsReset", "Reset all settings", center, new Vector2(580f, -402f), new Vector2(300f, 60f), ResetSettings);
+            Transform gameplay = sectionPages[0].transform;
+            Transform graphics = sectionPages[1].transform;
+            Transform bindings = sectionPages[2].transform;
             Vector2 sliderSize = new Vector2(230f, 28f);
-            sensitivitySlider = CreateSliderRow(gameplay, "Sensitivity", 0.02f, 0.5f, settings != null ? settings.Sensitivity : 0.12f,
-                327f, sliderSize, out sensitivityValue, value => settings?.SetSensitivity(value));
-            volumeSlider = CreateSliderRow(gameplay, "Volume", 0f, 1f, settings != null ? settings.MasterVolume : 0.8f,
-                260f, sliderSize, out volumeValue, value => settings?.SetMasterVolume(value));
+            sensitivitySlider = CreateSliderRow(gameplay, "Mouse sensitivity", 0.02f, 0.5f, settings != null ? settings.Sensitivity : 0.12f,
+                112f, sliderSize, out sensitivityValue, value => settings?.SetSensitivity(value));
+            volumeSlider = CreateSliderRow(gameplay, "Master volume", 0f, 1f, settings != null ? settings.MasterVolume : 0.8f,
+                46f, sliderSize, out volumeValue, value => settings?.SetMasterVolume(value));
             fovSlider = CreateSliderRow(gameplay, "Field Of View", 60f, 110f, settings != null ? settings.FieldOfView : 75f,
-                193f, sliderSize, out fovValue, value => settings?.SetFieldOfView(value));
+                -20f, sliderSize, out fovValue, value => settings?.SetFieldOfView(value));
 
-            invertToggle = CreateToggleRow(gameplay, "Invert Y", settings != null && settings.InvertY,
-                126f, value => settings?.SetInvertY(value));
+            invertToggle = CreateToggleRow(gameplay, "Invert mouse Y", settings != null && settings.InvertY,
+                -86f, value => settings?.SetInvertY(value));
             shakeToggle = CreateToggleRow(gameplay, "Screen Shake", settings == null || settings.ShakeEnabled,
-                70f, value => settings?.SetShakeEnabled(value));
+                -152f, value => settings?.SetShakeEnabled(value));
             damageToggle = CreateToggleRow(gameplay, "Damage Numbers", settings == null || settings.ShowDamageNumbers,
-                14f, value => settings?.SetShowDamageNumbers(value));
+                -218f, value => settings?.SetShowDamageNumbers(value));
 
             qualitySlider = CreateSliderRow(graphics, "Quality Preset", 0f, SettingsManager.QualityPresetCount - 1,
                 settings != null ? settings.QualityIndex : SettingsManager.DefaultQualityIndex,
-                327f, sliderSize, out qualityValue, value => settings?.SetQualityIndex((int)value), wholeNumbers: true);
+                132f, sliderSize, out qualityValue, value => settings?.SetQualityIndex((int)value), wholeNumbers: true);
             postProcessingToggle = CreateToggleRow(graphics, "Post-processing", settings == null || settings.PostProcessingEnabled,
-                260f, value => settings?.SetPostProcessing(value));
+                76f, value => settings?.SetPostProcessing(value));
             fullscreenToggle = CreateToggleRow(graphics, "Fullscreen", settings == null || settings.Fullscreen,
-                204f, value => settings?.SetFullscreen(value));
-            vsyncToggle = CreateToggleRow(graphics, "VSync (Auto FPS)", settings == null || settings.VSyncEnabled,
-                148f, value => settings?.SetVSync(value));
+                20f, value => settings?.SetFullscreen(value));
+            vsyncToggle = CreateToggleRow(graphics, "Vertical sync", settings == null || settings.VSyncEnabled,
+                -148f, value => settings?.SetVSync(value));
             fpsToggle = CreateToggleRow(graphics, "Show FPS", settings != null && settings.ShowFps,
-                92f, value => settings?.SetShowFps(value));
+                -228f, value => settings?.SetShowFps(value));
 
-            CreateText(graphics, "FrameRateLabel", "FRAME RATE LIMIT", 18, Color.white, TextAnchor.MiddleLeft,
-                center, center, new Vector2(-80f, 36f), new Vector2(240f, 30f), font);
+            CreateText(graphics, "FrameRateLabel", "Frame rate limit", 18, Color.white, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-285f, -92f), new Vector2(240f, 30f), font);
             Button frameRateButton = CreateButton(graphics, "FrameRateButton", "Auto", center,
-                new Vector2(200f, 36f), new Vector2(230f, 44f), () => settings?.CycleFrameRateLimit(), 18);
+                new Vector2(200f, -92f), new Vector2(230f, 44f), () => settings?.CycleFrameRateLimit(), 18);
             frameRateValue = frameRateButton.GetComponentInChildren<Text>();
 
-            CreateText(graphics, "ResolutionLabel", "RESOLUTION", 18, Color.white, TextAnchor.MiddleLeft,
-                center, center, new Vector2(-80f, -20f), new Vector2(240f, 30f), font);
+            CreateText(graphics, "ResolutionLabel", "Resolution", 18, Color.white, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-285f, -36f), new Vector2(240f, 30f), font);
             Button resolutionButton = CreateButton(graphics, "ResolutionButton", "1920x1080", center,
-                new Vector2(200f, -20f), new Vector2(230f, 44f), CycleResolution, 18);
+                new Vector2(200f, -36f), new Vector2(230f, 44f), CycleResolution, 18);
             resolutionValue = resolutionButton.GetComponentInChildren<Text>();
 
-            CreateText(graphics, "AntiAliasingLabel", "ANTI-ALIASING", 18, Color.white, TextAnchor.MiddleLeft,
-                center, center, new Vector2(-80f, -76f), new Vector2(240f, 30f), font);
+            CreateText(graphics, "AntiAliasingLabel", "Anti-aliasing", 18, Color.white, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-285f, -284f), new Vector2(240f, 30f), font);
             Button aaButton = CreateButton(graphics, "AntiAliasingButton", "Auto", center,
-                new Vector2(200f, -76f), new Vector2(230f, 44f), () => settings?.CycleAntiAliasing(), 18);
+                new Vector2(200f, -284f), new Vector2(230f, 44f), () => settings?.CycleAntiAliasing(), 18);
             antiAliasingValue = aaButton.GetComponentInChildren<Text>();
 
-            CreateText(column, "KeybindTitle", "KEYBINDS — click a key, then press a new key (Esc cancels)", 18,
-                new Color(0.45f, 0.85f, 1f), TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -158f), new Vector2(1100f, 30f), font, FontStyle.Bold);
+            syncHint = CreateText(graphics, "VSyncHelp", "", 17, SignalAccent, TextAnchor.MiddleLeft,
+                center, center, new Vector2(-245f, -178f), new Vector2(320f, 28f), font);
 
-            // Compact two-column keybind grid.
             SettingsManager.BindingDef[] defs = SettingsManager.AllBindings;
             int rows = (defs.Length + 1) / 2;
-            for (int i = 0; i < rows; i++)
+            for (int i = 0; i < defs.Length; i++)
             {
-                float y = -210f - i * 45f;
-                CreateKeybindRow(column, defs[i], new Vector2(-260f, y), new Vector2(420f, 44f));
-                if (defs.Length > i + rows)
-                {
-                    CreateKeybindRow(column, defs[i + rows], new Vector2(300f, y), new Vector2(420f, 44f));
-                }
+                float x = i < rows ? -264f : 248f;
+                CreateKeybindRow(bindings, defs[i], new Vector2(x, 124f - (i % rows) * 56f));
+            }
+            menuHint = CreateText(bindings, "ControlsHint", "", 18, Color.white, TextAnchor.MiddleLeft,
+                center, center, new Vector2(0f, -230f), new Vector2(968f, 100f), font);
+            RefreshMenuHint();
+            ShowSection(0);
+        }
+
+        private void ShowSection(int index)
+        {
+            currentSection = index;
+            listeningActionId = null;
+            RefreshKeybindLabels();
+            for (int i = 0; i < sectionPages.Length; i++)
+            {
+                sectionPages[i].SetActive(i == index);
+                SetButtonPalette(sectionButtons[i], i == index ? new Color(0.12f, 0.41f, 0.38f) : new Color(0.09f, 0.16f, 0.19f),
+                    new Color(0.18f, 0.53f, 0.49f));
             }
         }
 
-        private void CreateKeybindRow(Transform parent, SettingsManager.BindingDef def, Vector2 position, Vector2 size)
+        private void CreateKeybindRow(Transform parent, SettingsManager.BindingDef def, Vector2 position)
         {
             CreateText(parent, def.Id + "Label", def.Label, 16, Color.white, TextAnchor.MiddleLeft,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), position + new Vector2(-90f, 0f), new Vector2(220f, 30f), font);
@@ -951,15 +982,10 @@ namespace Shooter.UI
             Vector2 size, UnityEngine.Events.UnityAction callback, int fontSize = 24)
         {
             RectTransform rect = CreateRect(name, parent, anchor, position, size);
-            Image image = AddImage(rect, new Color(0.12f, 0.25f, 0.29f, 1f));
-            image.sprite = foundryPlate;
+            Image image = AddImage(rect, Color.white);
             Button button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
-            ColorBlock colors = button.colors;
-            colors.normalColor = Color.white;
-            colors.highlightedColor = SignalAccent;
-            colors.pressedColor = new Color(0.40f, 0.71f, 0.65f);
-            button.colors = colors;
+            SetButtonPalette(button, new Color(0.10f, 0.20f, 0.23f), new Color(0.19f, 0.42f, 0.42f));
 
             Text text = CreateText(rect, "Label", label, fontSize, Color.white, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, size, font, FontStyle.Bold);
@@ -969,11 +995,21 @@ namespace Shooter.UI
             return button;
         }
 
+        private static void SetButtonPalette(Button button, Color normal, Color focus)
+        {
+            ColorBlock colors = button.colors;
+            colors.normalColor = normal;
+            colors.selectedColor = focus;
+            colors.highlightedColor = focus;
+            colors.pressedColor = Color.Lerp(focus, Color.black, 0.2f);
+            button.colors = colors;
+        }
+
         private Slider CreateSliderRow(Transform parent, string label, float min, float max, float value, float y,
             Vector2 size, out Text valueText, UnityEngine.Events.UnityAction<float> onChanged, bool wholeNumbers = false)
         {
-            CreateText(parent, label + "Label", label.ToUpperInvariant(), 18, Color.white, TextAnchor.MiddleLeft,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-80f, y), new Vector2(240f, 30f), font);
+            CreateText(parent, label + "Label", label, 18, Color.white, TextAnchor.MiddleLeft,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-285f, y), new Vector2(240f, 30f), font);
 
             RectTransform track = CreateRect(label + "Slider", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f), new Vector2(200f, y), size);
@@ -982,7 +1018,7 @@ namespace Shooter.UI
             RectTransform fillRect = CreateRect("Fill", track, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             fillRect.offsetMin = new Vector2(4f, 4f);
             fillRect.offsetMax = new Vector2(-4f, -4f);
-            Image fill = AddImage(fillRect, new Color(0.2f, 0.55f, 0.9f, 1f));
+            Image fill = AddImage(fillRect, SignalAccent);
 
             RectTransform handleRect = CreateRect("Handle", track, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(24f, 40f));
@@ -998,7 +1034,7 @@ namespace Shooter.UI
             slider.value = value;
 
             valueText = CreateText(track, "Value", "", 16, Color.white, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -30f), new Vector2(120f, 20f), font);
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(193f, 0f), new Vector2(138f, 34f), font);
 
             slider.onValueChanged.AddListener(v =>
             {
@@ -1013,8 +1049,8 @@ namespace Shooter.UI
         private Toggle CreateToggleRow(Transform parent, string label, bool start, float y,
             UnityEngine.Events.UnityAction<bool> onChanged)
         {
-            CreateText(parent, label + "Label", label.ToUpperInvariant(), 18, Color.white, TextAnchor.MiddleLeft,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-80f, y), new Vector2(240f, 30f), font);
+            CreateText(parent, label + "Label", label, 18, Color.white, TextAnchor.MiddleLeft,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-285f, y), new Vector2(240f, 30f), font);
 
             RectTransform box = CreateRect(label + "Toggle", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f), new Vector2(200f, y), new Vector2(36f, 36f));
@@ -1022,10 +1058,11 @@ namespace Shooter.UI
 
             RectTransform checkRect = CreateRect("Checkmark", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26f, 26f));
-            Image checkImage = AddImage(checkRect, new Color(0.2f, 0.55f, 0.9f, 1f));
+            Image checkImage = AddImage(checkRect, SignalAccent);
 
             Toggle toggle = box.gameObject.AddComponent<Toggle>();
             toggle.targetGraphic = bgImage;
+            toggle.graphic = checkImage;
             toggle.isOn = start;
             toggle.group = null;
             toggle.onValueChanged.AddListener(v =>
@@ -1034,8 +1071,6 @@ namespace Shooter.UI
                 SyncSettingsUI();
             });
 
-            // Toggle needs the checkmark gizmo; use graphic swap via isOn-driven appearance is handled by Toggle itself.
-            toggle.graphic = checkImage;
             return toggle;
         }
     }

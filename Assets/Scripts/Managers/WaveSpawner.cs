@@ -292,7 +292,9 @@ namespace Shooter.Managers
                 speedBonus += exploderSpeedBonus;
                 damageBonus += 4f;
                 scale = exploderScale;
-                tint = exploderTint;
+                // The dedicated hull carries its own warning cells and hazard paint.
+                if (exploderPrefab == null)
+                    tint = exploderTint;
                 scoreValue = exploderScoreValue;
             }
             else if (drone)

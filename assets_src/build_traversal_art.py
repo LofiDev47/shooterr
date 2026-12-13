@@ -4,7 +4,7 @@ Run from the project root with Blender in background:
     blender -b --factory-startup --python assets_src/build_traversal_art.py
 """
 
-from math import radians
+from math import cos, pi, radians, sin
 from pathlib import Path
 import sys
 
@@ -14,7 +14,7 @@ from mathutils import Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from build_foundry import OUTPUT, export, loft, material, mesh, panel, pivot, reset, ring, save
+from build_foundry import OUTPUT, export, loft, material, mesh, panel, pivot, reset, ring, save, shell, timeline
 
 
 def block(name, location, size, mat, parent, bevel=0.012):
@@ -145,74 +145,70 @@ def build_drone():
     reset()
     armor = material("DroneArmor", (0.31, 0.42, 0.47), 0.5)
     frame = material("DroneGraphite", (0.040, 0.055, 0.070), 0.65)
-    trim = material("DroneAlloy", (0.40, 0.44, 0.44), 0.55)
-    copper = material("DroneCopper", (0.49, 0.20, 0.073), 0.5)
+    alloy = material("DroneAlloy", (0.40, 0.44, 0.44), 0.55)
     optic = material("DroneOpticGlow", (1.0, 0.24, 0.052), 0.2, 3)
     exhaust = material("DroneThrustGlow", (0.19, 0.70, 1.0), 0.2, 2.4)
+    joints = {}
 
-    hull = pivot("DroneHull")
-    loft("Ventral chassis", (0, 0, 0), [
-        (0.22, 0.31, 0.47, 0.08), (0.35, 0.62, 0.83, 0.02),
-        (0.56, 0.66, 0.91, 0.03), (0.66, 0.43, 0.76, 0.07),
-    ], frame, hull, 0.017)
-    loft("Dorsal armor", (0, 0, 0), [
-        (0.54, 0.68, 0.84, 0.05), (0.64, 0.69, 0.84, 0.06),
-        (0.79, 0.46, 0.62, 0.09), (0.82, 0.29, 0.48, 0.12),
-    ], armor, hull, 0.015)
-    panel("Dorsal spine", (0, 0.14, 0.817), (0.13, 0.41, 0.055),
-          trim, hull, 0.78, 0.009)
-    for y in (0.12, 0.22, 0.32):
-        block("Rear heat sink", (0, y, 0.798), (0.29, 0.032, 0.034), frame, hull, 0.004)
+    def joint(name, location, parent=None):
+        obj = pivot(name, location, parent)
+        joints[name] = obj, obj.location.copy()
+        return obj
 
-    panel("Sensor bezel", (0, -0.417, 0.58), (0.50, 0.15, 0.155), frame, hull, 0.94)
-    lens = panel("Wide sensor lens", (0, -0.507, 0.574), (0.39, 0.038, 0.069), optic, hull, 0.9, 0.005)
-    lens.rotation_euler.x = radians(12)
-    for x in (-0.122, 0.122):
-        divider = block("Lens divider", (x, -0.525, 0.574), (0.016, 0.012, 0.061), frame, hull, 0.003)
-        divider.rotation_euler.x = lens.rotation_euler.x
-    brow = panel("Sensor hood", (0, -0.422, 0.657), (0.52, 0.20, 0.083),
-                 armor, hull, 0.85)
-    brow.rotation_euler.x = radians(-10)
-    panel("Barrel housing", (0, -0.405, 0.438), (0.25, 0.35, 0.17), trim, hull, 0.86)
-    bore = ring("Muzzle shroud", (0, -0.584, 0.47), 0.084, 0.022, 0.084, frame, hull, 12)
-    bore.rotation_euler.x = radians(90)
-    lens = ring("Muzzle charge ring", (0, -0.630, 0.47), 0.058, 0.009, 0.008, optic, hull, 12)
-    lens.rotation_euler.x = radians(90)
+    model = joint("Model", (0, 0, 0))
+    hull = joint("Airframe", (0, 0, 0.47), model)
+    shell("Keel", (0, 0.035, -0.011), (0.49, 0.80, 0.39), frame, hull, sweep=0.10)
+    shell("Dorsal shell", (0, 0.07, 0.12), (0.49, 0.77, 0.28), armor, hull, sweep=0.16)
+    eye = joint("Scanner", (0, -0.29, 0.035), hull)
+    shell("Gimbal cassette", (0, -0.05, 0), (0.27, 0.23, 0.20), alloy, eye)
+    ring("Iris bezel", (0, -0.16, 0), 0.102, 0.025, 0.08, frame, eye, 18).rotation_euler.x = radians(90)
+    shell("Iris glow", (0, -0.201, 0), (0.138, 0.019, 0.13), optic, eye)
+    shell("Underslung emitter", (0, -0.32, -0.08), (0.14, 0.46, 0.12), armor, hull)
+    ring("Pulse aperture", (0, -0.555, -0.075), 0.048, 0.012, 0.018, optic, hull).rotation_euler.x = radians(90)
+    for side, sign in (("L", -1), ("R", 1)):
+        strut("Outrigger", (sign*0.13, 0.07, 0.04), (sign*0.43, 0.13, 0.09), 0.086, 0.12, alloy, hull)
+        pod = joint("Pod"+side, (sign*0.435, 0.12, 0.08), hull)
+        ring("Armored lift duct", (0, 0, 0), 0.216, 0.039, 0.135, armor, pod, 24)
+        ring("Lift stator", (0, 0, -0.063), 0.189, 0.016, 0.028, exhaust, pod, 24)
+        rotor = joint("Rotor"+side, (0, 0, 0), pod)
+        for i in range(5):
+            angle = i*2*pi/5
+            blade = panel("Impeller blade", (0.101*cos(angle), 0.101*sin(angle), 0),
+                          (0.15, 0.055, 0.019), frame, rotor, 0.75, 0.002)
+            blade.rotation_euler = (radians(15), 0, angle-0.19)
+        shell("Motor hub", (0, 0, 0), (0.08, 0.08, 0.061), alloy, rotor)
+        fin = panel("Fork tail", (sign*0.123, 0.30, 0.15), (0.046, 0.30, 0.18), armor, hull, 0.69)
+        fin.rotation_euler = (radians(-31), sign*radians(22), 0)
 
-    for side in (-1, 1):
-        # Ducted lift pods are tucked against the hull so the silhouette reads from below.
-        x, y = 0.415 * side, 0.148
-        wing = panel("Swept shoulder armor", (0.33 * side, 0.068, 0.579),
-                     (0.44, 0.52, 0.17), armor, hull, 0.85)
-        wing.rotation_euler.z = radians(side * 23)
-        loft("Lift duct", (x, y, 0), [
-            (0.25, 0.30, 0.31, 0), (0.35, 0.42, 0.47, 0),
-            (0.52, 0.40, 0.49, 0), (0.60, 0.28, 0.39, 0.02),
-        ], frame, hull, 0.013)
-        panel("Outer pod armor", (side * 0.54, y + 0.032, 0.48), (0.16, 0.40, 0.16),
-              armor, hull, 0.83)
-        cheek = panel("Replaceable pod guard", (side * 0.422, y - 0.216, 0.416),
-                      (0.235, 0.078, 0.13), trim, hull, 0.80)
-        cheek.rotation_euler.x = radians(16)
-        for dy in (-0.12, 0.0, 0.12):
-            fin = panel("Copper cooling fin", (side * 0.58, y + dy, 0.50),
-                        (0.105, 0.045, 0.067), copper, hull, 0.8, 0.005)
-            fin.rotation_euler.z = radians(side * 24)
-        ring("Exhaust bell", (x, y, 0.275), 0.165, 0.029, 0.095, trim, hull, 12)
-        ring("Open thrust ring", (x, y, 0.258), 0.129, 0.019, 0.018, exhaust, hull, 12)
-        panel("Recessed exhaust core", (x, y, 0.303), (0.14, 0.14, 0.023),
-              exhaust, hull, 0.85, 0.004)
-        for dx in (-0.045, 0.045):
-            block("Exhaust vane", (x + dx, y, 0.247), (0.019, 0.18, 0.023), frame, hull, 0.003)
-
-    panel("Belly armor", (0, -0.001, 0.241), (0.44, 0.62, 0.107), armor, hull, 1.18)
-    for x in (-0.14, 0.14):
-        panel("Ventral marker", (x, 0.03, 0.181), (0.025, 0.35, 0.015), optic, hull, 1, 0.003)
-
-    # Preserve the individual parts in the editable file, bake exports for the game.
+    clips = []
+    # Pose tuples give airframe pitch, bank, scanner yaw and pod vector angle.
+    takes = [
+        (0, 60, [(0,0,1,-9,2),(16,2,-3,-9,-5),(23,2,-3,17,-5),(42,-2,3,17,5),(60,0,1,-9,2)]),
+        (62,92, [(0,10,3,0,-13),(8,12,-2,3,-18),(16,8,-3,0,-12),(23,9,2,-3,-15),(30,10,3,0,-13)]),
+        (94,153, [(0,0,0,0,0),(22,-13,-9,8,23),(26,25,8,0,-31),(40,6,3,0,-7),(59,0,0,0,0)]),
+        (155,195, [(0,0,2,-8,1),(10,0,0,0,15),(18,0,0,0,15),(19,-12,0,0,-24),(25,3,1,0,4),(40,0,0,0,0)]),
+        (197,251, [(0,0,0,0,0),(14,-8,4,-10,15),(28,9,-7,15,-14),(54,0,0,0,0)]),
+        (253,269, [(0,0,0,0,0),(3,-9,24,-13,20),(8,4,-9,8,-8),(16,0,0,0,0)]),
+        (271,397, [(0,0,0,0,0),(8,-12,22,18,36),(28,17,80,-24,61),(44,21,141,-32,74),(126,21,141,-32,74)]),
+    ]
+    for start, end, poses in takes:
+        keys = []
+        for f, pitch, bank, yaw, vector in poses:
+            keys.append((f, {"Airframe": (pitch, bank, 0), "Scanner": (-pitch*0.6, 0, yaw),
+                             "PodL": (vector, -bank*0.45, 0), "PodR": (vector, -bank*0.45, 0)}))
+        clips.append((start, end, keys))
+    timeline(joints, clips)
+    # Explicit sub-turn increments preserve spin direction in the baked FBX.
+    for start, end, _ in takes:
+        for f in range(end-start+1):
+            turns = (min(f, 36) if start == 271 else f) / (end-start)
+            for side, sign in (("L", -1), ("R", 1)):
+                rotor = joints["Rotor"+side][0]
+                rotor.rotation_euler.z = sign*turns*2*pi*max(1, round((end-start)/8))
+                rotor.keyframe_insert("rotation_euler", frame=start+f)
+    bpy.context.scene.frame_set(0)
     save("EnemyDrone")
-    batch_meshes(hull)
-    export("EnemyDrone")
+    export("EnemyDrone", True)
 
 
 if __name__ == "__main__":

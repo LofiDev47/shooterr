@@ -17,7 +17,6 @@ namespace Shooter.Player
         [Header("Speeds")]
         [SerializeField] private float walkSpeed = 5.2f;
         [SerializeField] private float sprintSpeed = 8.8f;
-        [SerializeField] private float sprintTapWindow = 0.28f;
         [Tooltip("Movement multiplier while aiming down sights.")]
         [SerializeField] private float aimSpeedMultiplier = 0.65f;
 
@@ -139,8 +138,6 @@ namespace Shooter.Player
         private float suppressFireUntil;
         private bool cursorLocked;
         private bool wasGrounded = true;
-        private float lastForwardTap = float.NegativeInfinity;
-        private bool sprintRequested;
         private float wallSteerUntil;
         private Vector3 lastKickedWall;
 
@@ -285,8 +282,6 @@ namespace Shooter.Player
             {
                 IsAiming = false;
                 IsSprinting = false;
-                sprintRequested = false;
-                lastForwardTap = float.NegativeInfinity;
                 planarVelocity = Vector3.MoveTowards(planarVelocity, Vector3.zero, groundDeceleration * deltaTime);
 
                 // Keep gravity and grounding integrated while controls are disabled
@@ -372,11 +367,6 @@ namespace Shooter.Player
         {
             bool wantsAim = cursorLocked && Mouse.current != null && Mouse.current.rightButton.isPressed;
             IsAiming = wantsAim && !isSliding;
-
-            if (IsAiming)
-            {
-                IsSprinting = false;
-            }
         }
 
         private void ReadLook(float deltaTime)
@@ -412,7 +402,6 @@ namespace Shooter.Player
         private void ReadMovement(float deltaTime)
         {
             Vector2 input = Vector2.zero;
-            bool forwardHeld = false;
             bool crouchHeld = false;
             bool jumpPressed = false;
 
@@ -420,8 +409,7 @@ namespace Shooter.Player
 
             if (Keyboard.current != null)
             {
-                forwardHeld = IsHeld(settings, SettingsManager.ActionForward);
-                if (forwardHeld) input.y += 1f;
+                if (IsHeld(settings, SettingsManager.ActionForward)) input.y += 1f;
                 if (IsHeld(settings, SettingsManager.ActionBackward)) input.y -= 1f;
                 if (IsHeld(settings, SettingsManager.ActionStrafeRight)) input.x += 1f;
                 if (IsHeld(settings, SettingsManager.ActionStrafeLeft)) input.x -= 1f;
@@ -445,18 +433,7 @@ namespace Shooter.Player
                 }
             }
 
-            if (WasPressed(settings, SettingsManager.ActionForward))
-            {
-                sprintRequested = Time.time - lastForwardTap <= sprintTapWindow;
-                lastForwardTap = sprintRequested ? float.NegativeInfinity : Time.time;
-            }
-
-            if (!forwardHeld || input.y <= 0f || IsAiming)
-            {
-                sprintRequested = false;
-            }
-
-            IsSprinting = sprintRequested && !isSliding && controller.isGrounded;
+            IsSprinting = input.sqrMagnitude > 0f && controller.isGrounded && !IsAiming && !isSliding;
 
             if (!controller.isGrounded && !dashUsedInAir && Time.time >= dashCooldownEnd &&
                 WasPressed(settings, SettingsManager.ActionDash))
@@ -662,7 +639,7 @@ namespace Shooter.Player
 
             Vector3 direction = planarVelocity.sqrMagnitude > 0.01f
                 ? planarVelocity
-                : transform.forward;
+                : transform.right * input.x + transform.forward * input.y;
             direction.y = 0f;
 
             if (direction.sqrMagnitude < 0.01f)
@@ -678,8 +655,6 @@ namespace Shooter.Player
             slideEndTime = Time.time + slideDuration;
             isSliding = true;
             IsSprinting = false;
-
-            _ = input; // Steering is read every slide frame, not just on start.
         }
 
         private void UpdateSlide(Vector2 input, bool crouchHeld, float deltaTime)

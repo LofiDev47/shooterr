@@ -464,6 +464,7 @@ namespace Shooter.Enemies
                 renderers = GetComponentsInChildren<Renderer>();
                 renderers = renderers
                     .Where(renderer => renderer != null &&
+                        !(renderer.sharedMaterial != null && renderer.sharedMaterial.name.EndsWith("Glow")) &&
                         !GlowMarkers.Any(marker => renderer.name.Contains(marker)))
                     .ToArray();
             }

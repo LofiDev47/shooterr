@@ -84,9 +84,9 @@ namespace Shooter.UI
         [SerializeField] private float crosshairMaxSpread = 14f;
 
         private const string HintBase =
-            "WASD move   ·   double-tap W sprint   ·   SPACE jump   ·   SHIFT air dash   ·   LMB fire   ·   RMB aim   ·   F melee   ·   C slide   ·   R recharge   ·   ESC pause";
+            "WASD sprint   ·   SPACE jump   ·   SHIFT air dash   ·   LMB fire   ·   RMB aim   ·   F melee   ·   C slide   ·   R recharge   ·   ESC pause";
         private const string HintWithShotgun =
-            "WASD move   ·   double-tap W sprint   ·   SPACE jump   ·   SHIFT air dash   ·   LMB fire   ·   RMB aim   ·   F melee   ·   G shotgun   ·   C slide   ·   R recharge   ·   ESC pause";
+            "WASD sprint   ·   SPACE jump   ·   SHIFT air dash   ·   LMB fire   ·   RMB aim   ·   F melee   ·   G shotgun   ·   C slide   ·   R recharge   ·   ESC pause";
 
         private static readonly Color HealthyColor = new Color(0.46f, 0.91f, 0.80f);
         private static readonly Color EnergyColor = new Color(0.30f, 0.82f, 1f);

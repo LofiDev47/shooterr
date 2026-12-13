@@ -82,6 +82,30 @@ def loft(name, location, profiles, mat, parent, bevel=0.012, corner=(0.68, 0.58)
     return mesh(name, vertices, faces, location, mat, parent, bevel)
 
 
+def shell(name, location, size, mat, parent, sweep=0, profile=None):
+    """Smooth elliptical sections with a swept centerline and flat mounting ends."""
+    if profile is None:
+        profile = ((-.50,.26),(-.46,.54),(-.34,.78),(-.14,.94),(.10,1),
+                   (.28,.94),(.40,.78),(.47,.54),(.50,.25))
+    count = 20
+    w, d, h = size
+    vertices = []
+    faces = [tuple(reversed(range(count)))]
+    for row, (z, radius) in enumerate(profile):
+        for i in range(count):
+            theta = 2*pi*i/count
+            vertices.append((w*radius*cos(theta)/2, d*radius*sin(theta)/2 + sweep*z, h*z))
+            if row:
+                a = (row-1)*count+i
+                b = (row-1)*count+(i+1)%count
+                faces.append((a,b,b+count,a+count))
+    faces.append(tuple(range(len(vertices)-count,len(vertices))))
+    obj = mesh(name, vertices, faces, location, mat, parent, 0)
+    for polygon in list(obj.data.polygons)[1:-1]:
+        polygon.use_smooth = True
+    return obj
+
+
 def panel(name, location, size, mat, parent, taper=1, bevel=0.008):
     width, depth, height = size
     return loft(name, location, [
@@ -142,126 +166,153 @@ def pose(joints, frame, angles, travel=(0, 0, 0)):
 
 
 def actor(name, width, height, reach, armor_color, glow_color):
-    scale = height / 1.9
-    armor = material(name + "Body", armor_color)
-    frame = material(name + "Dark", (0.027, 0.041, 0.050), 0.7)
-    glow = material(name + "Glow", glow_color, 0.15, 3)
+    """Rigid service machines with replaceable castings on a common actuator rig."""
+    s = height / 1.9
+    armor = material(name + "Body", armor_color, 0.54)
+    dark = material(name + "Dark", (0.031, 0.043, 0.051), 0.72)
+    glow = material(name + "Glow", glow_color, 0.18, 3)
+    alloy = material("DroneAlloy", (0.40, 0.44, 0.44), 0.65)
     joints = {}
 
-    def joint(label, location, parent=None):
-        obj = pivot(label, tuple(value * scale for value in location), parent)
-        joints[label] = (obj, obj.location.copy())
+    def scaled(values):
+        return tuple(x*s for x in values)
+
+    def joint(label, parent, xyz):
+        obj = pivot(label, scaled(xyz), parent)
+        joints[label] = obj, obj.location.copy()
         return obj
 
-    def plate(label, location, size, mat, parent, taper=1):
-        return panel(label, tuple(x*scale for x in location),
-                     tuple(x*scale for x in size), mat, parent, taper, 0.012*scale)
+    def casting(label, parent, xyz, size, finish, tilt=(0, 0, 0), sweep=0):
+        obj = shell(label, scaled(xyz), scaled(size), finish, parent, sweep*s)
+        obj.rotation_euler = tuple(map(radians, tilt))
+        return obj
 
-    root = joint("Model", (0, 0, 0))
-    pivot("StrideEnd", (0, -4 * stride_reach(name) * scale, 0), root)
-    torso = joint("Torso", (0, 0, 0.89), root)
-    head = joint("Head", (0, -0.025, 0.67), torso)
-    plate("PelvisFrame", (0, 0, -0.035), (width*0.82, 0.29, 0.21), frame, torso, 1.15)
-    plate("Thorax", (0, 0.015, 0.34), (width*0.83, 0.35, 0.57), frame, torso, 1.19)
-    plate("Backpack", (0, 0.22, 0.35), (width*0.65, 0.20, 0.40), armor, torso, 0.85)
-    plate("Crest", (0, 0.02, 0.195), (width*0.38, 0.32, 0.26), armor, head, 0.78)
-    plate("FaceFrame", (0, -0.105, 0.121), (width*0.31, 0.16, 0.15), frame, head, 1.18)
-    plate("VisorGlow", (0, -0.195, 0.144), (width*0.30, 0.020, 0.041), glow, head, 1.12)
-    plate("ChestCoreGlow", (0, -0.21, 0.34), (width*0.16, 0.045, 0.16), glow, torso, 1.28)
-    plate("HelmetBrow", (0, -0.16, 0.197), (width*0.43, 0.10, 0.048), armor, head, 0.78)
-    plate("Breather", (0, -0.189, 0.074), (width*0.25, 0.052, 0.072), frame, head, 1.15)
-    plate("BeltBuckle", (0, -0.167, -0.018), (width*0.29, 0.06, 0.105), armor, torso, 0.84)
+    def bearing(label, parent, xyz, radius, band, depth, finish, tilt=(90, 0, 0)):
+        obj = ring(label, scaled(xyz), radius*s, band*s, depth*s, finish, parent, 16)
+        obj.rotation_euler = tuple(map(radians, tilt))
+        return obj
 
-    detail_groups = {}
+    heavy = name in {"Warden", "Bulwark"}
+    scout = name in {"Runner", "Marksman"}
+    root = joint("Model", None, (0, 0, 0))
+    pivot("StrideEnd", scaled((0, -4*stride_reach(name), 0)), root)
+    torso = joint("Torso", root, (0, 0, 0.89))
+    head = joint("Head", torso, (0, -0.055, 0.61 if heavy else 0.66))
+    casting("Floating pelvic collar", torso, (0, 0, 0.006), (width*0.89, 0.32, 0.21), armor)
+    casting("Thoracic gearbox", torso, (0, 0.035, 0.31), (width*0.94, 0.38, 0.55), dark)
+    for z in (0.09, 0.155):
+        bearing("Vertebral gasket", torso, (0, 0, z), width*0.30, 0.04, 0.034, alloy, (0, 0, 0))
 
-    def detail(label, location, size, mat, parent, taper=1):
-        part = panel(label, tuple(x*scale for x in location),
-                     tuple(x*scale for x in size), mat, parent, taper, 0)
-        detail_groups.setdefault((parent, mat), []).append(part)
+    # The optical assemblies identify the unit even when the lower body is behind cover.
+    hood_w, hood_d, hood_h, optic = {
+        "Trooper": (0.34, 0.34, 0.26, 0.063), "Runner": (0.22, 0.44, 0.20, 0.046),
+        "Bulwark": (0.43, 0.34, 0.18, 0.055), "Marksman": (0.23, 0.42, 0.25, 0.096),
+        "Elite": (0.28, 0.33, 0.30, 0.062), "Exploder": (0.26, 0.28, 0.19, 0.082),
+        "Warden": (0.40, 0.36, 0.31, 0.082),
+    }[name]
+    casting("Optic hood", head, (0, 0, 0.14), (hood_w, hood_d, hood_h), armor, sweep=0.065)
+    lenses = (-0.084, 0.084) if name in {"Trooper", "Bulwark", "Warden"} else (0,)
+    for x in lenses:
+        bearing("Optic focus collar", head, (x, -hood_d*0.48, 0.13), optic, optic*0.30, 0.092, alloy)
+        casting("Photoreceptor", head, (x, -hood_d*0.48-0.049, 0.13),
+                (optic*1.39, 0.026, optic*1.39), glow)
+    core = 0.13 if heavy or name == "Exploder" else 0.076
+    bearing("Service flange", torso, (0, -0.205, 0.345), core*1.23, core*0.25, 0.055, alloy)
+    casting("ChestCoreGlow", torso, (0, -0.235, 0.345), (core*1.85, 0.055, core*1.85), glow)
 
     for side, sign in (("L", -1), ("R", 1)):
-        detail("OpticTemple" + side, (sign*width*0.184, -0.066, 0.152),
-               (0.032, 0.115, 0.11), frame, head, 0.78)
-        chest = plate("ChestPlate" + side, (sign*width*0.26, -0.18, 0.37),
-                      (width*0.41, 0.115, 0.43), armor, torso, 1.22)
-        chest.rotation_euler.y = sign * radians(13)
-        detail("ChestInset", (0, -0.059, 0.08), (width*0.26, 0.010, 0.145), frame, chest, 1.16)
-        detail("ChestSignalGlow", (0, -0.066, 0.11), (width*0.18, 0.010, 0.025), glow, chest, 0.82)
-        for index in range(3):
-            detail("ChestVent", (0, -0.058, -0.113 + index*0.031),
-                   (width*0.23, 0.012, 0.012), frame, chest, 0.72)
-        for index in range(3):
-            plate(f"BackVent{side}{index}", (sign*width*0.15, 0.333, 0.26 + index*0.075),
-                  (width*0.19, 0.024, 0.020), glow, torso, 0.86)
-
-        arm = joint("Arm" + side, (sign*(width*0.57+0.05), 0, 0.54), torso)
-        elbow = joint("Elbow" + side, (sign*0.035, 0, -0.29*reach), arm)
-        plate("Pauldron" + side, (0, 0, 0.01), (width*0.47, 0.35, 0.20), armor, arm, 0.65)
-        plate("UpperLink" + side, (0, 0, -0.14*reach), (0.13, 0.15, 0.25*reach), frame, arm)
-        plate("Gauntlet" + side, (0, -0.025, -0.15*reach), (width*0.32, 0.25, 0.27*reach),
-              armor, elbow, 0.8)
-        plate("WristGlow" + side, (0, -0.154, -0.16*reach), (width*0.19, 0.015, 0.055),
-              glow, elbow)
-        plate("Claw" + side, (0, -0.036, -0.32*reach), (0.13, 0.18, 0.13), frame, elbow, 1.1)
-        detail("ShoulderCap", (sign*0.018, -0.078, 0.082),
-               (width*0.35, 0.225, 0.07), frame, arm, 0.73)
-        detail("ForearmRail", (sign*width*0.167, -0.038, -0.15*reach),
-               (0.036, 0.121, 0.21*reach), frame, elbow, 0.71)
-        for finger in (-1, 0, 1):
-            detail("Knuckle", (finger*0.037, -0.105, -0.316*reach),
-                   (0.029, 0.052, 0.055), armor, elbow, 0.75)
-
-        leg = joint("Leg" + side, (sign*width*0.24, 0, 0.89), root)
-        knee = joint("Knee" + side, (0, -0.016, -0.415), leg)
-        boot = joint("Boot" + side, (0, 0.016, -0.36), knee)
-        plate("ThighPlate" + side, (0, -0.02, -0.20), (width*0.34, 0.23, 0.34), armor, leg, 1.19)
-        plate("KneeGuard" + side, (0, -0.11, -0.036), (width*0.31, 0.13, 0.16), frame, knee, 1.2)
-        plate("ShinPlate" + side, (0, 0, -0.215), (width*0.38, 0.21, 0.24), armor, knee, 0.73)
-        plate("BootShell" + side, (0, -0.055, -0.041), (width*0.43, 0.32, 0.14), frame, boot, 0.87)
-        detail("ToePlate", (0, -0.171, -0.034), (width*0.38, 0.11, 0.11), armor, boot, 0.75)
-        detail("ShinFin", (sign*width*0.14, -0.066, -0.21),
-               (0.039, 0.105, 0.22), frame, knee, 0.69)
-        detail("KneeSignalGlow", (0, -0.18, -0.04), (width*0.19, 0.015, 0.033), glow, knee, 0.82)
-
-    if name in {"Bulwark", "Warden"}:
-        arm = joints["ElbowL"][0]
-        plate("ShieldPlate", (-0.06, -0.21, -0.12), (width*0.85, 0.14, 0.93), frame, arm, 1.23)
-        plate("ShieldTrim", (-0.06, -0.286, -0.12), (width*0.68, 0.055, 0.78), armor, arm, 1.19)
-        plate("ShieldGlow", (-0.06, -0.322, -0.12), (width*0.17, 0.025, 0.58), glow, arm, 1.41)
-    if name in {"Marksman", "Warden"}:
-        arm = joints["ElbowR"][0]
-        plate("EmitterShroud", (0.11, -0.10, -0.25), (width*0.43, 0.44, 0.24), frame, arm, 1.2)
-        plate("EmitterGlow", (0.11, -0.326, -0.25), (width*0.28, 0.036, 0.13), glow, arm)
-    if name in {"Runner", "Elite", "Warden"}:
-        for sign in (-1, 1):
-            fin = plate("CrownFin", (sign*width*0.29, 0.055, 0.25),
-                        (0.12, 0.23, 0.26), armor, head, 0.22)
-            fin.rotation_euler.y = sign*radians(23)
-    if name == "Exploder":
-        for sign in (-1, 1):
-            plate("WarningCellGlow", (sign*width*0.45, 0.12, 0.40),
-                  (0.14, 0.29, 0.46), glow, torso, 0.80)
-    if name == "Warden":
-        trim = material("WardenTrim", (0.52, 0.25, 0.08), 0.68)
-        collar = ring("ReactorCollar", (0, -0.255*scale, 0.34*scale),
-                      0.129*scale, 0.024*scale, 0.034*scale, trim, torso, 8)
-        collar.rotation_euler.x = pi/2
-        for side, sign in (("L", -1), ("R", 1)):
-            arm = joints["Arm" + side][0]
-            plate("Mantle" + side, (sign*0.10, 0.026, 0.095),
-                  (0.37, 0.37, 0.11), trim, arm, 0.66)
-            plate("MantleSignalGlow" + side, (sign*0.075, -0.161, 0.087),
-                  (0.24, 0.028, 0.042), glow, arm, 0.85)
-            plate("HipGuard" + side, (sign*0.27, -0.087, -0.12),
-                  (0.19, 0.31, 0.37), armor, torso, 1.30).rotation_euler.y = sign*radians(18)
-        shield = joints["ElbowL"][0]
+        x = sign*width
+        casting("Split breastplate"+side, torso, (x*0.33, -0.125, 0.39),
+                (width*0.42, 0.23, 0.40), armor, (12, sign*29, 0), sweep=0.085)
         for i in range(3):
-            plate("ShieldRib", (-0.06, -0.327, -0.39 + i*0.27),
-                  (0.45, 0.046, 0.041), trim, shield, 0.87)
-        plate("CrownSigilGlow", (0, -0.123, 0.237), (0.05, 0.026, 0.10),
-              glow, head, 0.44)
-    for (parent, mat), parts in detail_groups.items():
-        combine_panels(parts, parent.name + "Detail", mat, parent)
+            casting("Radiator louvre", torso, (x*0.35, -0.23, 0.36+i*0.044),
+                    (width*0.23, 0.039, 0.018), alloy, (0, sign*15, 0))
+
+        arm = joint("Arm"+side, torso, (sign*(width*0.54+0.055), 0, 0.54))
+        elbow = joint("Elbow"+side, arm, (0, 0, -0.29*reach))
+        for node, r in ((arm, 0.103), (elbow, 0.078)):
+            bearing("Servo race", node, (0, 0, 0), r, r*0.38, 0.15, alloy, (0, 90, 0))
+        casting("Deltoid fairing", arm, (sign*0.027, 0.016, 0.047),
+                (width*(0.54 if heavy else 0.42), 0.31, 0.24), armor, (0, sign*26, 0), sweep=0.08)
+        casting("Humeral link", arm, (0, 0, -0.15*reach), (0.10, 0.12, 0.28*reach), dark)
+        casting("Manipulator shell", elbow, (0, 0, -0.175*reach),
+                (0.13 if scout else 0.21, 0.21, 0.31*reach), armor, sweep=0.048)
+        for finger in (-1, 1):
+            casting("Pincer", elbow, (finger*0.045, -0.03, -0.35*reach),
+                    (0.058, 0.08, 0.17), alloy, (-20, finger*12, 0), sweep=0.085)
+        leg = joint("Leg"+side, root, (x*0.25, 0, 0.89))
+        knee = joint("Knee"+side, leg, (0, -0.016, -0.415))
+        foot = joint("Boot"+side, knee, (0, 0.016, -0.36))
+        casting("Femur spar", leg, (0, 0, -0.21), (width*0.30, 0.18, 0.40), dark)
+        casting("Thigh fairing", leg, (sign*0.018, -0.058, -0.19),
+                (width*0.38, 0.20, 0.32), armor, (8, sign*5, 0))
+        bearing("Knee axle", knee, (0, 0, 0), 0.092, 0.047, width*0.35, alloy, (0, 90, 0))
+        casting("Exposed ram", knee, (0, 0.025, -0.18), (0.087, 0.11, 0.32), alloy)
+        casting("Greave", knee, (0, -0.052, -0.17), (width*0.36, 0.17, 0.28), armor, (-12, 0, 0), sweep=0.08)
+        casting("Rocker sole", foot, (0, -0.062, -0.045), (width*0.44, 0.35, 0.14), dark)
+        casting("Toe cap", foot, (0, -0.132, -0.03), (width*0.39, 0.24, 0.102), armor)
+
+        attachment = (x*0.58, 0.06, 0.68) if name == "Exploder" else (x*0.38, 0.13, 0.50)
+        vane = joint("Vane"+side, torso, attachment)
+        if name == "Exploder":
+            casting("Capacitor vessel", vane, (sign*0.07, 0.06, -0.025), (0.24, 0.26, 0.62), glow)
+            for z in (-0.27, -0.09, 0.11, 0.23):
+                bearing("Cell crash band", vane, (sign*0.07, 0.06, z), 0.13, 0.03, 0.045, dark, (0, 0, 0))
+        elif name in {"Elite", "Runner", "Warden"}:
+            length = {"Elite": 0.52, "Runner": 0.41, "Warden": 0.39}[name]
+            casting("Articulated dorsal blade", vane, (sign*0.065, 0.06, length*0.29),
+                    (0.16 if heavy else 0.095, 0.25, length), armor, (-25, sign*24, 0), 0.18)
+            casting("Blade indicator", vane, (sign*0.07, -0.045, length*0.30),
+                    (0.042, 0.036, length*0.46), glow, (-25, sign*24, 0))
+        else:
+            casting("Intake cowl", vane, (0, 0.052, 0.026), (0.18, 0.21, 0.29), dark, (-19, 0, 0))
+            bearing("Turbine rim", vane, (0, 0.085, 0.15), 0.086, 0.022, 0.03, alloy, (-19, 0, 0))
+
+    left, right = joints["ElbowL"][0], joints["ElbowR"][0]
+    if heavy:
+        casting("Breaker shield", left, (-0.075, -0.14, -0.20), (width*0.81, 0.19, 0.85), dark)
+        for sign in (-1, 1):
+            casting("Shield cheek", left, (-0.075+sign*width*0.19, -0.226, -0.17),
+                    (width*0.39, 0.115, 0.75), armor, (0, sign*7, 0))
+        casting("Shield spine", left, (-0.075, -0.255, -0.13), (0.041, 0.042, 0.49), glow)
+    if name in {"Marksman", "Warden"}:
+        # Arm hangs along -Z at rest, so lifting it points the bore downrange.
+        casting("Pulse projector", right, (0, -0.042, -0.24), (0.22, 0.23, 0.52), dark)
+        for z in (-0.29, -0.38, -0.47):
+            bearing("Accelerator winding", right, (0, -0.045, z), 0.119, 0.026, 0.034, alloy, (0, 0, 0))
+        bearing("EmitterGlow", right, (0, -0.045, -0.508), 0.088, 0.026, 0.018, glow, (0, 0, 0))
+    if name in {"Elite", "Runner"}:
+        for side, sign in (("L", -1), ("R", 1)):
+            casting("Hooked shear", joints["Elbow"+side][0], (sign*0.063, -0.06, -0.33),
+                    (0.075, 0.19, 0.45), alloy, (-20, sign*8, 0), 0.15)
+    if name == "Warden":
+        bronze = material("WardenTrim", (0.52, 0.25, 0.08), 0.68)
+        bearing("Reactor escutcheon", torso, (0, -0.245, 0.345), 0.153, 0.024, 0.040, bronze)
+        for side, sign in (("L", -1), ("R", 1)):
+            mantle = joints["Arm"+side][0]
+            for i in range(3):
+                casting("Overlapping mantle", mantle, (sign*(0.025+i*0.068), 0.008, 0.105-i*0.046),
+                        (0.31, 0.39-i*0.035, 0.099), bronze if i == 0 else armor, (0, sign*19, 0))
+            vane = joints["Vane"+side][0]
+            casting("Furnace stack", vane, (sign*0.03, 0.15, 0.23), (0.20, 0.23, 0.57), dark,
+                    (-8, sign*7, 0))
+            bearing("Stack lip", vane, (sign*0.058, 0.185, 0.49), 0.114, 0.027, 0.059, bronze, (-8, sign*7, 0))
+            for i in range(3):
+                casting("Stack slit", vane, (sign*0.055, 0.038, 0.31+i*0.044),
+                        (0.123, 0.032, 0.019), glow)
+    if name == "Elite":
+        for sign in (-1, 1):
+            casting("Crown prong", head, (sign*0.13, 0.035, 0.25),
+                    (0.055, 0.15, 0.30), alloy, (-13, sign*22, 0), 0.085)
+    if name == "Runner":
+        casting("Sensor beak", head, (0, -0.135, 0.105), (0.20, 0.33, 0.105), dark, (-9, 0, 0))
+        for sign in (-1, 1):
+            casting("Swept receiver", head, (sign*0.094, 0.11, 0.21),
+                    (0.045, 0.12, 0.25), alloy, (-52, sign*10, 0))
+    if name == "Trooper":
+        casting("Ram knuckle", right, (0, -0.04, -0.28), (0.27, 0.30, 0.22), dark)
+        for x in (-0.07, 0, 0.07):
+            casting("Ram tooth", right, (x, -0.10, -0.36), (0.053, 0.12, 0.11), alloy)
     return joints
 
 
@@ -338,48 +389,74 @@ def locomotion(name, height, length):
 
 
 def actor_clips(name, height):
-    attack = {"Bulwark": "ArmL", "Warden": "ArmL"}.get(name, "ArmR")
-    ranged = name in {"Marksman", "Warden"}
+    # Cock, strike and settle are keyed separately. Contact is frame 26 in Slam
+    # and frame 19 in Volley; both are sampled by the combat controllers.
+    shield = name in {"Bulwark", "Warden"}
+    side = "L" if shield else "R"
+    other = "R" if shield else "L"
+    arm, elbow = "Arm"+side, "Elbow"+side
+    # Torso pitch, guard angle, tracking sweep, strike twist, vane deployment.
+    pitch, guard, scan, twist, open_angle = {
+        "Trooper": (5, -26, 17, 18, 13), "Runner": (17, -42, 23, 32, 34),
+        "Bulwark": (4, -14, 9, -13, 12), "Marksman": (1, -39, 30, 10, 16),
+        "Elite": (6, -32, 13, 46, 38), "Exploder": (13, -16, 12, 13, 42),
+        "Warden": (2, -20, 11, -25, 48),
+    }[name]
+
+    def vanes(angle):
+        return {"VaneL": (0, -angle, 0), "VaneR": (0, angle, 0)}
+
+    ready = {"Torso": (pitch, 0, 0), "Head": (-pitch, 0, 0),
+             "ElbowR": (guard, 0, 0), "ElbowL": (-12 if shield else guard/2, 0, 0)}
+    idle = []
+    for f, yaw, lift, vane in ((0, -0.3, 0, 2), (12, -0.3, 2, 5), (17, 1, 2, 5),
+                               (32, 1, -1, 1), (38, 0.1, -1, 2), (52, -0.3, 1, 4), (60, -0.3, 0, 2)):
+        idle.append((f, {**ready, **vanes(vane), "Head": (-pitch-lift, -2*yaw, scan*yaw),
+                         "Torso": (pitch+lift, 0, yaw*3)}, (0, 0, height*lift*0.002)))
+    walk = []
+    for f, angles, travel in locomotion(name, height, 30):
+        beat = sin(2*pi*f/30)
+        angles.update(vanes(5 + (5 if shield else 12)*beat**2))
+        angles["Torso"] = (angles["Torso"][0]+pitch-4, *angles["Torso"][1:])
+        angles["Head"] = (angles["Head"][0]-pitch+4, *angles["Head"][1:])
+        if shield:
+            angles["ArmL"] = (-19+4*beat, -6, -8)
+        if name == "Marksman":
+            angles["ElbowR"] = (-45+3*beat, 0, 0)
+        walk.append((f, angles, travel))
+
+    preload = {arm: (35, 0, twist/2), elbow: (-67, 0, 0), "Torso": (-11, 0, -twist),
+               "Head": (10, 0, twist*0.7), "Arm"+other: (-23, 0, -12), **vanes(open_angle)}
+    strike = {arm: (-111, -twist/2, -twist/2), elbow: (-4, 0, 0),
+              "Torso": (24, 0, twist), "Head": (-19, 0, -twist*0.68),
+              "Arm"+other: (22, 0, 7), **vanes(3)}
+    if name == "Warden":
+        preload.update(ArmL=(-138, -15, -13), ArmR=(-143, 18, 11))
+        strike.update(ArmL=(-64, -9, 0), ArmR=(-71, 12, 0), Torso=(41, 0, -5))
+    aim = {"ArmR": (-83, 0, 0), "ElbowR": (-7, 0, 0), "Torso": (0, 0, -5),
+           "Head": (0, 0, 5), "ArmL": (-19, 0, -14), **vanes(19)}
+    recoil = {**aim, "ArmR": (-96, 0, 1), "ElbowR": (-14, 0, 0), "Torso": (-8, 0, -7)}
+    alarm = {"Torso": (-17, 0, 0), "Head": (-14, 0, 0), "ArmL": (-42, -40, -6),
+             "ArmR": (-49, 40, 6), **vanes(open_angle)}
+    folded = {"Model": (85, 4, twist/2), "Head": (19, 0, -14), "Torso": (9, 0, 0),
+              "ElbowL": (-27, 0, 0), "ArmR": (-31, 13, 0), **vanes(-9)}
     return [
-        (0, 60, [(12, {"Torso": (2, -2, -3), "ArmL": (-4, 0, -2), "ElbowR": (-7, 0, 0)},
-                  (0, 0, 0.009)),
-                 (23, {"Torso": (2, -1, -2), "Head": (-4, -2, 7), "ElbowL": (-5, 0, 0)}),
-                 (39, {"Torso": (-2, 2, 3), "Head": (2, 1, 1), "ArmR": (-5, 0, 2)}),
-                 (51, {"Torso": (-1, 1, 2), "Head": (1, 0, -6), "ElbowR": (-3, 0, 0)})]),
-        (62, 92, list(locomotion(name, height, 30))),
-        (94, 153, [(9, {"Torso": (-12, 0, -13), "Head": (7, 0, 6), attack: (38, -14, 14)}),
-                    (23, {"Torso": (-21, 0, -9), attack: (66, -12, 16),
-                          "ArmL": (62, 0, -14), "ArmR": (61, 0, 14)} if name == "Warden"
-                     else {"Torso": (-16, 0, -16), attack: (62, 0, 16)}),
-                    (26, {"Torso": (29, 0, 12), attack: (-103, 0, -6),
-                          "KneeL": (26, 0, 0), "KneeR": (26, 0, 0)}, (0, 0, -0.08*height)),
-                    (31, {"Torso": (23, 0, 16), "Head": (-11, 0, 8), attack: (-88, 0, -15)}),
-                    (41, {"Torso": (12, 0, 5), "Head": (-8, 0, 4), attack: (-48, 0, 0)}),
-                    (49, {"Torso": (-3, 0, -2), attack: (8, 0, 4)})]),
-        (155, 195, [(10, {"Torso": (-8, 0, -14), "ArmR": (-81, 0, 7),
-                          "ElbowR": (-9, 0, 0), "Head": (4, 0, -5)}),
-                    (18, {"ArmR": (-86, 0, 4), "Torso": (-4, 0, -13)}),
-                    (19, {"ArmR": (-103, 0, 8), "Torso": (-13, 0, -15)}),
-                    (25, {"ArmR": (-85, 0, 4), "Torso": (-4, 0, -12)})] if ranged else
-                   [(18, {"Torso": (9, 0, -12), "ArmL": (-53, 0, -10), "ArmR": (-47, 0, 10)})]),
-        (197, 251, [(13, {"Torso": (18, 0, 0), "Head": (12, 0, 0),
-                          "ArmL": (-31, 0, -12), "ArmR": (-31, 0, 12)}),
-                    (21, {"Torso": (-23, 0, 0), "Head": (-26, 0, 0),
-                          "ArmL": (-70, 0, -52), "ArmR": (-70, 0, 52)}),
-                    (42, {"Torso": (-13, 0, 0), "Head": (-15, 0, 0),
-                          "ArmL": (-52, 0, -40), "ArmR": (-52, 0, 40)})]),
-        (253, 269, [(3, {"Torso": (-20, -8, 11), "Head": (-17, 7, 12),
-                         "ArmL": (21, 0, -12), "ArmR": (17, 0, 10)}),
-                    (9, {"Torso": (7, 3, -5), "Head": (4, -6, -8)})]),
-        (271, 397, [(7, {"Torso": (-22, 0, 12), "Head": (-18, 0, 9),
-                         "ArmL": (24, 0, -28), "ArmR": (13, 0, 27)}),
-                    (24, {"Torso": (25, 0, -9), "KneeL": (49, 0, 0), "KneeR": (31, 0, 0)},
-                     (0, 0, -0.17*height)),
-                    (43, {"Model": (84, -4, 2), "Torso": (11, 0, -7),
-                          "ArmL": (-32, 0, -26), "ArmR": (-15, 0, 15)}, (0, -0.09*height, 0.11*height)),
-                    (397-271, {"Model": (87, -4, 2), "Torso": (5, 0, -7),
-                               "ArmL": (-26, 0, -29), "ArmR": (-14, 0, 13)},
-                     (0, -0.09*height, 0.09*height))]),
+        (0, 60, idle), (62, 92, walk),
+        (94, 153, [(0, ready), (13, preload), (23, preload), (26, strike),
+                   (31, {**strike, elbow: (-12, 0, 0)}), (45, {**ready, "Head": (-8, 0, -twist/3)}), (59, ready)]),
+        (155, 195, [(0, ready), (10, aim), (18, aim), (19, recoil), (25, aim), (40, ready)]),
+        (197, 251, [(0, ready), (10, {**ready, "Torso": (19, 0, 0), **vanes(-5)}),
+                    (17, alarm), (32, {**alarm, **vanes(open_angle*0.8)}), (43, alarm), (54, ready)]),
+        (253, 269, [(0, ready), (2, {**ready, "Torso": (-16, -8, twist/2), "Head": (4, 0, 0)}),
+                    (5, {**ready, "Head": (-17, 7, -13), **vanes(22)}),
+                    (10, {**ready, "Torso": (pitch+3, 2, -4)}), (16, ready)]),
+        (271, 397, [(0, ready), (6, {**alarm, "Head": (17, 0, -18)}),
+                    (18, {"Torso": (21, 8, 4), "LegR": (-34, 0, 0), "KneeR": (72, 0, 0),
+                          "Head": (23, 0, -16)}, (0, 0, -0.11*height)),
+                    (39, folded, (0, -0.10*height, 0.14*height)),
+                    (46, {**folded, "Model": (80, 5, twist/2)}, (0, -0.11*height, 0.15*height)),
+                    (58, folded, (0, -0.11*height, 0.13*height)),
+                    (126, folded, (0, -0.11*height, 0.13*height))]),
     ]
 
 

@@ -48487,7 +48487,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
-  m_Text: WASD move  /  double-tap W sprint  /  SPACE jump  /  SHIFT air dash  /  LMB fire  /  RMB aim  /  F melee  /  C slide  /  R recharge  /  ESC pause
+  m_Text: WASD sprint  /  SPACE jump  /  SHIFT air dash  /  LMB fire  /  RMB aim  /  F melee  /  C slide  /  R recharge  /  ESC pause
 --- !u!1 &1656169750
 GameObject:
   m_ObjectHideFlags: 0
@@ -50401,7 +50401,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Shooter.Player.PlayerController
   walkSpeed: 5.2
   sprintSpeed: 8.8
-  sprintTapWindow: 0.28
   aimSpeedMultiplier: 0.65
   groundAcceleration: 55
   groundDeceleration: 40

@@ -31,6 +31,14 @@ namespace Shooter.EditorTools
         private const float ArenaHalfSize = 22f;
         private const float WallHeight = 6f;
 
+        [MenuItem("Shooter/Rebuild Enemy Prefabs")]
+        public static void RebuildEnemyPrefabs()
+        {
+            ArenaMaterials materials = CreateMaterials();
+            CreateBossPrefab(materials, CreateEnemyPrefabs(materials));
+            AssetDatabase.SaveAssets();
+        }
+
         [MenuItem("Shooter/Rebuild Arena Scene")]
         public static void Build()
         {
@@ -1173,22 +1181,13 @@ namespace Shooter.EditorTools
             model.transform.SetParent(root.transform, false);
 
             EnemyPalette palette = EnemyPaletteFor(variant, materials);
-            if (drone)
-            {
-                GameObject hull = Object.Instantiate(FoundryAssets.LoadProp("EnemyDrone"), model.transform, false);
-                hull.name = "Drone Hull";
-                FoundryAssets.Skin(hull);
-            }
-            else
-            {
-                GameObject source = FoundryAssets.LoadActor("Enemy" + variant);
-                GameObject rig = Object.Instantiate(source, model.transform, false);
-                rig.name = "Rig";
-                FoundryAssets.Skin(rig);
-                EnemyAnimator animator = root.AddComponent<EnemyAnimator>();
-                animator.model = model.transform;
-                animator.authored = FoundryAssets.Bind(rig, source, FoundryAssets.ActorNames);
-            }
+            GameObject source = FoundryAssets.LoadActor("Enemy" + variant);
+            GameObject rig = Object.Instantiate(source, model.transform, false);
+            rig.name = "Rig";
+            FoundryAssets.Skin(rig);
+            EnemyAnimator animator = root.AddComponent<EnemyAnimator>();
+            animator.model = model.transform;
+            animator.authored = FoundryAssets.Bind(rig, source, FoundryAssets.ActorNames);
 
             foreach (Transform part in model.GetComponentsInChildren<Transform>(true))
             {
@@ -1634,7 +1633,7 @@ namespace Shooter.EditorTools
 
             // Control hints (bottom center).
             Text hintText = CreateText(canvasObject.transform, "HintText",
-                "WASD move  /  double-tap W sprint  /  SPACE jump  /  SHIFT air dash  /  LMB fire  /  RMB aim  /  F melee  /  C slide  /  R recharge  /  ESC pause",
+                "WASD sprint  /  SPACE jump  /  SHIFT air dash  /  LMB fire  /  RMB aim  /  F melee  /  C slide  /  R recharge  /  ESC pause",
                 15, new Color(1f, 1f, 1f, 0.5f), TextAnchor.MiddleCenter, new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(1400f, 24f), font);
 

@@ -154,6 +154,8 @@ namespace Shooter.Managers
                     break;
 
                 case GameState.Menu:
+                    // The UI handles Submit when another menu button has focus.
+                    if (menu != null && !menu.CanQuickStart) break;
                     if (Keyboard.current.enterKey.wasPressedThisFrame ||
                         Keyboard.current.numpadEnterKey.wasPressedThisFrame ||
                         Keyboard.current.spaceKey.wasPressedThisFrame)

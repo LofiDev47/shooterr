@@ -3180,13 +3180,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 17fb445e83e292dc293c253b56f64ba8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Shooter.Managers.WaveSpawner
-  enemyPrefab: {fileID: 5026618942857956390, guid: 6a53874bfab9fee3ba69ba8943551c14, type: 3}
-  trooperPrefab: {fileID: 5026618942857956390, guid: 6a53874bfab9fee3ba69ba8943551c14, type: 3}
-  runnerPrefab: {fileID: 875298107515755065, guid: 3a4d70035926c03a59def8cfd66475f9, type: 3}
-  bulwarkPrefab: {fileID: 771963225664720437, guid: 6aae3091069de378583bf65edb41bd9c, type: 3}
-  marksmanPrefab: {fileID: 5079018763994126574, guid: f1b050a57d35ec7268ae001c359b20a6, type: 3}
-  elitePrefab: {fileID: 6556792667076789760, guid: deb99d5137606914ea88047db68e4d9c, type: 3}
-  bossPrefab: {fileID: 4625555520372903590, guid: 77f8116063f3f8d04856c9f1a5ec9ef8, type: 3}
+  enemyPrefab: {fileID: 3666316845200973356, guid: e86ddf57c06ac564290fecce07fe812c, type: 3}
+  trooperPrefab: {fileID: 3666316845200973356, guid: e86ddf57c06ac564290fecce07fe812c, type: 3}
+  exploderPrefab: {fileID: 3287507873490869509, guid: 68d87c1c762490148b0fc5b2b7b76abe, type: 3}
+  runnerPrefab: {fileID: 4835842954080697183, guid: 6068de1d444ce034c8473ff4d0840bdc, type: 3}
+  bulwarkPrefab: {fileID: 6263881536071639634, guid: dbacbc2fb9ba99a4abe84cb4f81587d2, type: 3}
+  marksmanPrefab: {fileID: 2780273579863094969, guid: 86791f224ff65d44daa416433b7666fe, type: 3}
+  elitePrefab: {fileID: 5934716507023808095, guid: 0f837db243b7d9b41a929f67d396ce89, type: 3}
+  bossPrefab: {fileID: 4337336291980245181, guid: cc9a3ac5c5a089d47a9c63b9ac4efe6d, type: 3}
   ammoCachePrefab: {fileID: 2397880919150595819, guid: 9e0f79f2a9377f37f8158d4bb2d3a86d, type: 3}
   healthCachePrefab: {fileID: 4767567615404178239, guid: 430de73a6e0923b7597d33b89087f7a2, type: 3}
   playerTarget: {fileID: 2125858520}
@@ -14117,7 +14118,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
-  m_Text: "WASD move   \xB7   double-tap W sprint   \xB7   SPACE jump   \xB7   SHIFT air dash   \xB7   LMB fire   \xB7   RMB aim   \xB7   F melee   \xB7   C slide   \xB7   R recharge   \xB7   ESC pause"
+  m_Text: "WASD sprint   \xB7   SPACE jump   \xB7   SHIFT air dash   \xB7   LMB fire   \xB7   RMB aim   \xB7   F melee   \xB7   C slide   \xB7   R recharge   \xB7   ESC pause"
 --- !u!1 &1007052044
 GameObject:
   m_ObjectHideFlags: 0

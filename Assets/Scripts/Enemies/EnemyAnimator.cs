@@ -160,11 +160,6 @@ namespace Shooter.Enemies
 
         private void Update()
         {
-            if (!HasRig)
-            {
-                return;
-            }
-
             float deltaTime = Time.deltaTime;
             moveBlend = Mathf.Lerp(moveBlend, targetMove, 1f - Mathf.Exp(-12f * deltaTime));
             if (authored != null)
@@ -185,6 +180,9 @@ namespace Shooter.Enemies
                 }
                 return;
             }
+            if (!HasRig)
+                return;
+
             aimBlend = Mathf.Lerp(aimBlend, aimTarget, 1f - Mathf.Exp(-8f * deltaTime));
 
             if (moveBlend > 0.02f)
