@@ -836,44 +836,53 @@ namespace Shooter.EditorTools
         {
             const string profilePath = "Assets/Settings/ShooterPostProcessing.asset";
 
-            VolumeProfile existing = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
-            if (existing != null)
-                return existing;
+            VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, profilePath);
+            }
 
-            VolumeProfile profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            AssetDatabase.CreateAsset(profile, profilePath);
+            // Older profiles saved references to in-memory effects that disappeared on reload.
+            if (profile.components.RemoveAll(component => component == null) > 0)
+                EditorUtility.SetDirty(profile);
 
-            Bloom bloom = profile.Add<Bloom>(true);
-            bloom.intensity.overrideState = true;
-            bloom.intensity.value = 0.85f;
-            bloom.threshold.overrideState = true;
-            bloom.threshold.value = 0.9f;
-            bloom.scatter.overrideState = true;
-            bloom.scatter.value = 0.55f;
-
-            Vignette vignette = profile.Add<Vignette>(true);
-            vignette.intensity.overrideState = true;
-            vignette.intensity.value = 0.3f;
-            vignette.smoothness.overrideState = true;
-            vignette.smoothness.value = 0.45f;
-            vignette.color.overrideState = true;
-            vignette.color.value = new Color(0.02f, 0.02f, 0.05f);
-
-            Tonemapping tonemapping = profile.Add<Tonemapping>(true);
-            tonemapping.mode.overrideState = true;
-            tonemapping.mode.value = TonemappingMode.ACES;
-
-            ColorAdjustments adjustments = profile.Add<ColorAdjustments>(true);
-            adjustments.postExposure.overrideState = true;
-            adjustments.postExposure.value = 0.15f;
-            adjustments.contrast.overrideState = true;
-            adjustments.contrast.value = 10f;
-            adjustments.saturation.overrideState = true;
-            adjustments.saturation.value = 8f;
-
-            EditorUtility.SetDirty(profile);
+            AddMissingEffect<Bloom>(profile, bloom =>
+            {
+                bloom.intensity.Override(0.65f);
+                bloom.threshold.Override(1.15f);
+                bloom.scatter.Override(0.56f);
+            });
+            AddMissingEffect<Vignette>(profile, vignette =>
+            {
+                vignette.intensity.Override(0.19f);
+                vignette.smoothness.Override(0.45f);
+                vignette.color.Override(new Color(0.02f, 0.02f, 0.05f));
+            });
+            AddMissingEffect<Tonemapping>(profile, tonemapping =>
+                tonemapping.mode.Override(TonemappingMode.ACES));
+            AddMissingEffect<ColorAdjustments>(profile, adjustments =>
+            {
+                adjustments.postExposure.Override(0.35f);
+                adjustments.contrast.Override(3f);
+                adjustments.saturation.Override(12f);
+            });
 
             return profile;
+        }
+
+        private static void AddMissingEffect<T>(VolumeProfile profile, System.Action<T> configure)
+            where T : VolumeComponent
+        {
+            if (profile.Has<T>())
+                return;
+
+            T effect = profile.Add<T>();
+            effect.name = typeof(T).Name;
+            configure(effect);
+            AssetDatabase.AddObjectToAsset(effect, profile);
+            EditorUtility.SetDirty(effect);
+            EditorUtility.SetDirty(profile);
         }
 
         private static List<Transform> BuildSpawnPoints()

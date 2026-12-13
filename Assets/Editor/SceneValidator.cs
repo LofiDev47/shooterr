@@ -236,7 +236,16 @@ namespace Shooter.EditorTools
             }
 
             Volume volume = Object.FindAnyObjectByType<Volume>();
-            Check(volume != null && volume.sharedProfile != null, "post-processing volume has a profile");
+            VolumeProfile profile = volume != null ? volume.sharedProfile : null;
+            Check(profile != null && profile.components.All(effect => effect != null) &&
+                profile.Has<Bloom>() && profile.Has<Vignette>() &&
+                profile.Has<Tonemapping>() && profile.Has<ColorAdjustments>(),
+                "post-processing profile has all four saved effects");
+
+            ReflectionProbe yardProbe = GameObject.Find("Foundry Yard Reflection")?.GetComponent<ReflectionProbe>();
+            Check(yardProbe != null && yardProbe.customBakedTexture is Cubemap &&
+                RenderSettings.customReflectionTexture == yardProbe.customBakedTexture,
+                "Foundry reflection probe and scene fallback share a baked cubemap");
 
             Camera playerCamera = Object.FindAnyObjectByType<Camera>();
 
